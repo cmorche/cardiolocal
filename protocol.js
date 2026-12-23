@@ -1,5 +1,5 @@
 /**
- * Kardia ECG Suite — BLE M2 Protocol, Raw Capture Parser & ZIP Engine (protocol.js)
+ * CardioLocal — BLE M2 Protocol, Raw Capture Parser & ZIP Engine (protocol.js)
  *
  * Credits & Open-Source Attribution:
  *   - Skjld Labs: https://github.com/Skjld-labs/kardia-ecg-reader-macos-public
@@ -464,7 +464,7 @@
 
   function buildMetadata(opts) {
     const meta = {
-      app: 'Kardia ECG Suite Web 1.0',
+      app: 'CardioLocal Web 1.0',
       assumed_sample_rate_hz: ASSUMED_SAMPLE_RATE_HZ,
       diagnostic_use: false,
       ecg_packets: opts.packetCount || 0,

@@ -1,6 +1,6 @@
-# Kardia ECG Suite (Client-Side Web App)
+# CardioLocal (Kardia ECG + Omron BP Web Suite)
 
-A **100% client-side, zero-dependency web application** (`HTML`, `CSS`, and vanilla `JavaScript`) for acquiring, decoding, analyzing, and exporting ECG recordings from **both** generations of AliveCor KardiaMobile hardware directly in your browser—no backend, no accounts, and no cloud uploads.
+A **100% client-side, zero-dependency web application** (`HTML`, `CSS`, and vanilla `JavaScript`) for acquiring, decoding, analyzing, and exporting recordings from **both** generations of AliveCor KardiaMobile hardware **and** Omron Classic WLP blood pressure cuffs directly in your browser—no backend, no accounts, and no cloud uploads.
 
 - **Live Web App:** https://16bit.io/kardiadecode/
 - **Project Write-Up:** https://16bit.io/kardia-ecg-web-decoder
@@ -16,6 +16,7 @@ A **100% client-side, zero-dependency web application** (`HTML`, `CSS`, and vani
 | --- | --- | --- | --- |
 | **KardiaMobile 6L (`AC-019`)** | Web Bluetooth LE (`M2` stream) + Raw CSV Replay | 6 Limb Leads (`I, II, III, aVR, aVL, aVF`) @ `300 Hz` | Chrome, Chromium, Edge, Brave, Opera (Desktop/Android); Bluefy on iOS; Raw CSV replay in all browsers |
 | **KardiaMobile Classic (`AC-009`)** | 19 kHz Ultrasonic FM Audio (`48 kHz` Mic / Audio Upload) | Single-Lead (`Lead I`) @ `600 Hz` | Chrome, Edge, Firefox, Safari (Desktop & iOS/Android) |
+| **Omron BP786N / Classic WLP (`HEM-7321T`, `7322T`, `7156T`)** | Web Bluetooth LE (`ecbe3980...`) + CSV Import/Export | Systolic/Diastolic, Pulse, `IHB`/`MOV`, Timestamp (Read-Only EEPROM) | Chrome, Chromium, Edge, Brave, Opera (Desktop/Android); CSV & Synth in all browsers |
 
 ---
 
@@ -33,9 +34,14 @@ A **100% client-side, zero-dependency web application** (`HTML`, `CSS`, and vani
   - Zero-phase `filtfilt` biquads, `50/60 Hz` harmonic notch, and 4-level Daubechies `db4` wavelet denoising (plus an unfiltered median-offset mode).
   - Aligned median-beat complex delineation with confidence-gated `GOOD / MARGINAL / INSUFFICIENT` quality scoring for HR, HRV (`SDNN`/`RMSSD`), `PR`, `QRS`, `QT`, Bazett `QTcB`, Fridericia `QTcF`, J+60ms ST offset, and Einthoven orthogonal `P / QRS / T*` frontal axes.
   - Plain-English summary narrative and prioritized **Concern / Interest / Normal** finding cards with one-click animated **Jump @ t** strip inspection.
+- **Omron Classic WLP Blood Pressure (`omron-ble.js`, `omron-profiles.js`, `omron-ui.js`):**
+  - Read-only Web Bluetooth EEPROM acquisition over `ecbe3980-c9a2-11e1-b1bd-0002a5d5c51b` (16-byte bindkey unlock, 4 TX / 4 RX striping, XOR checksum validation, DIS `0x2a24` auto-detection).
+  - Supports `BP786N` / `HEM-7321T` / `7322T` (14B BE) and `HEM-7156T` / `BP7250` (16B LE), plus draft unverified profiles (`HEM-7155T`, `HEM-7600T`, `HEM-7361T`). Newer `0xfe4a` encrypted cuffs are out of scope.
+  - Streams live decoded BP telemetry (`SYS/DIA`, `Pulse`, `MAP`, `Pulse Pressure`, `Shock Index`, `RPP`, ACC/AHA stage, `IHB`/`MOV`), supports CSV import/export and synthetic BP generation, and auto-correlates sequential BP + ECG captures (`<= 15 min` window via `correlateBpToEcg`).
+  - Strict Trusted Types & CSP compliant (zero `.innerHTML`, zero inline scripts/styles); `omron-pdf-block.js` is also included as a standalone PDF 1.4 snippet helper alongside `pdf-report.js`'s reserved BP summary band.
 - **Interactive Device Guide & Industry-Standard Vector Reports (`pdf-report.js`):**
-  - Header **Device Guide** modal with custom embedded vector `<svg>` diagrams for `6L` 6-lead knee/ankle mode, `6L` 1-lead hand-to-hand mode, and `AC-009` 19 kHz acoustic coupling.
-  - Pure JavaScript **Vector PDF 1.4**, dimensioned **Vector SVG**, and **High-DPI PNG** exporters with exact `1.0 mm` / `5.0 mm` medical rose grids, `1 mV × 0.20 s` calibration pulses, US Letter & A4 Landscape layouts (`2×3` + rhythm + full continuation for 6L; `3 × 10 s` for 1L), source anonymization, and embedded Automated Overview box.
+  - Header **Device Guide** modal with custom embedded vector `<svg>` diagrams for `6L` 6-lead knee/ankle mode, `6L` 1-lead hand-to-hand mode, `AC-009` 19 kHz acoustic coupling, and `Omron BP786N` Classic WLP pairing + sequential workflow.
+  - Pure JavaScript **Vector PDF 1.4**, dimensioned **Vector SVG**, and **High-DPI PNG** exporters with exact `1.0 mm` / `5.0 mm` medical rose grids, `1 mV × 0.20 s` calibration pulses, optional reserved Omron BP summary band above the grid, US Letter & A4 Landscape layouts (`2×3` + rhythm + full continuation for 6L; `3 × 10 s` for 1L), source anonymization, and embedded Automated Overview box.
 
 ---
 
@@ -51,8 +57,8 @@ A **100% client-side, zero-dependency web application** (`HTML`, `CSS`, and vani
 Web Bluetooth and live Microphone capture require a secure context (`https://` or `http://localhost`):
 
 ```bash
-git clone https://github.com/cmorche/kardia-ecg-web.git
-cd kardia-ecg-web
+git clone https://github.com/cmorche/cardiolocal.git
+cd cardiolocal
 python3 -m http.server 8080
 ```
 

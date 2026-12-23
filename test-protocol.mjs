@@ -310,6 +310,149 @@ async function main() {
   assert(html.includes('https://github.com/joshuamcateer/kardiadecode'), 'Missing joshuamcateer/kardiadecode attribution');
 
   console.log(`   Verified ${domChecked} $() DOM bindings, ${svgMatches.length} embedded vector SVGs, 3 GitHub attributions, and 100% English-only build!`);
+
+  console.log('6. Verifying Omron BP786N / Classic WLP decoders, CSV round-trip, correlation & PDF BP band...');
+  const { parse14ByteBigEndian, parse16ByteLittleEndian, detectProfile } = await import('./omron-profiles.js');
+  const { analyzeBP, correlateBpToEcg } = await import('./omron-ble.js');
+  const { renderBpPdfBlock } = await import('./omron-pdf-block.js');
+  const { parseBpCsv, generateSyntheticBpRecords } = await import('./omron-ui.js');
+
+  function writeBitsBig(buf, firstBit, lastBit, value) {
+    let val = BigInt.asUintN(buf.length * 8, 0n);
+    for (let i = 0; i < buf.length; i++) val = (val << 8n) | BigInt(buf[i]);
+    const totalBits = BigInt(buf.length * 8);
+    const width = BigInt(lastBit - firstBit + 1);
+    const shift = totalBits - 1n - BigInt(lastBit);
+    const mask = ((1n << width) - 1n) << shift;
+    val = (val & ~mask) | ((BigInt(value) & ((1n << width) - 1n)) << shift);
+    for (let i = buf.length - 1; i >= 0; i--) { buf[i] = Number(val & 0xffn); val >>= 8n; }
+  }
+  function writeBitsLittle(buf, firstBit, lastBit, value) {
+    let val = 0n;
+    for (let i = buf.length - 1; i >= 0; i--) val = (val << 8n) | BigInt(buf[i]);
+    const totalBits = BigInt(buf.length * 8);
+    const width = BigInt(lastBit - firstBit + 1);
+    const shift = totalBits - 1n - BigInt(lastBit);
+    const mask = ((1n << width) - 1n) << shift;
+    val = (val & ~mask) | ((BigInt(value) & ((1n << width) - 1n)) << shift);
+    for (let i = 0; i < buf.length; i++) { buf[i] = Number(val & 0xffn); val >>= 8n; }
+  }
+
+  // Empty slot checks
+  assert(parse14ByteBigEndian(new Uint8Array(14).fill(0xff)) === null, '14B all-0xFF slot should return null');
+  assert(parse16ByteLittleEndian(new Uint8Array(16).fill(0x00)) === null, '16B all-0x00 slot should return null');
+
+  // 14B BE (BP786N) synthetic record: 2026-12-22 06:30:15, 118/76 mmHg, 64 bpm, IHB=1, MOV=0
+  const rec14 = new Uint8Array(14);
+  writeBitsBig(rec14, 0, 5, 26);
+  writeBitsBig(rec14, 6, 9, 12);
+  writeBitsBig(rec14, 10, 14, 22);
+  writeBitsBig(rec14, 15, 19, 6);
+  writeBitsBig(rec14, 20, 25, 30);
+  writeBitsBig(rec14, 26, 31, 15);
+  writeBitsBig(rec14, 32, 32, 0);
+  writeBitsBig(rec14, 33, 33, 1);
+  writeBitsBig(rec14, 34, 41, 118 - 25);
+  writeBitsBig(rec14, 42, 49, 76);
+  writeBitsBig(rec14, 50, 57, 64);
+  const dec14 = parse14ByteBigEndian(rec14);
+  assert(dec14 && dec14.valid && dec14.sys === 118 && dec14.dia === 76 && dec14.bpm === 64 && dec14.ihb && !dec14.mov, '14B BE decode mismatch');
+  assert(dec14.timestamp.getFullYear() === 2026 && dec14.timestamp.getMonth() === 11 && dec14.timestamp.getDate() === 22, '14B BE date mismatch');
+
+  // 16B LE (HEM-7156T) synthetic record: 2026-12-22 07:45:05, 132/84 mmHg, 72 bpm, MOV=1
+  const rec16 = new Uint8Array(16);
+  writeBitsLittle(rec16, 68, 73, 45);
+  writeBitsLittle(rec16, 74, 79, 5);
+  writeBitsLittle(rec16, 80, 80, 1);
+  writeBitsLittle(rec16, 81, 81, 0);
+  writeBitsLittle(rec16, 82, 85, 12);
+  writeBitsLittle(rec16, 86, 90, 22);
+  writeBitsLittle(rec16, 91, 95, 7);
+  writeBitsLittle(rec16, 98, 103, 26);
+  writeBitsLittle(rec16, 104, 111, 72);
+  writeBitsLittle(rec16, 112, 119, 84);
+  writeBitsLittle(rec16, 120, 127, 132 - 25);
+  const dec16 = parse16ByteLittleEndian(rec16);
+  assert(dec16 && dec16.valid && dec16.sys === 132 && dec16.dia === 84 && dec16.bpm === 72 && dec16.mov && !dec16.ihb, '16B LE decode mismatch');
+
+  // Profile auto-detect
+  assert(detectProfile('HEM-7321T', '')?.id === 'bp786n', 'Failed to detect BP786N / HEM-7321T');
+  assert(detectProfile('', 'BLEsmart_000101_7156T')?.id === 'hem_7156t', 'Failed to detect HEM-7156T');
+  assert(detectProfile('UNKNOWN-MODEL', 'NoMatch') === null, 'Unknown model should return null');
+
+  // Derived metrics & correlation
+  const bpA = analyzeBP({ slot: 0, user: 1, ...dec14 });
+  const bpB = analyzeBP({ slot: 1, user: 1, ...dec16 });
+  assert(bpA.pulsePressure === 42 && bpA.map === 90 && bpA.stage === 'Normal', 'BP derived metrics mismatch for bpA');
+  assert(bpB.stage === 'Stage 1 Hypertension', 'BP stage mismatch for bpB');
+  const matched = correlateBpToEcg([bpA, bpB], new Date(2026, 11, 22, 6, 34, 0), 15);
+  assert(matched && matched.slot === 0, 'correlateBpToEcg should match closest reading within 15 min');
+  assert(correlateBpToEcg([bpA, bpB], new Date(2026, 11, 22, 9, 0, 0), 15) === null, 'correlateBpToEcg should return null outside window');
+
+  // PDF block & escaping check
+  const pdfOps = renderBpPdfBlock(bpA);
+  assert(pdfOps.includes('/F2 10 Tf') && pdfOps.includes('/F1 8.5 Tf') && pdfOps.includes('118/76 mmHg'), 'renderBpPdfBlock missing expected PDF ops');
+
+  // CSV round-trip
+  const csvSample = [
+    'slot,user,timestamp,sys,dia,bpm,pulse_pressure,map,shock_index,rpp,stage,ihb,mov,raw_hex',
+    `0,1,${bpA.timestamp.toISOString()},118,76,64,42,90,0.54,7552,"Normal",1,0,"${bpA.rawHex}"`
+  ].join('\n');
+  const imported = parseBpCsv(csvSample);
+  assert(imported.length === 1 && imported[0].valid && imported[0].sys === 118 && imported[0].ihb, 'parseBpCsv round-trip failed');
+
+  // PDF 1.4 export with BP band attached (Letter + A4)
+  const pdfWithBp = PDF.generateVectorPdfBytes({
+    isSixLead: true,
+    synthetic: true,
+    layout: 'summary_6l',
+    paperSize: 'a4',
+    paperSpeed: 25,
+    gainMmPerMv: 10,
+    ecgFs: 300,
+    leadsMv: sPvc.filt,
+    beats: sPvc.det.beats,
+    metrics: sPvc.det.metrics,
+    overview: sPvc.ov,
+    bpRecord: bpA,
+    sourceLabel: 'Synthetic 6L + BP786N'
+  });
+  verifyPdfBinaryStructure(pdfWithBp, 1, '841.89 595.28');
+  const pdfWithBpText = new TextDecoder('latin1').decode(pdfWithBp);
+  assert(pdfWithBpText.includes(PDF.pdfHexText('OMRON BP786N').slice(0, -1)), 'PDF with bpRecord missing BP summary band');
+
+  // Automated Overview + BP findings integration
+  const bpOnlyOv = DSP.evaluateBpOnlyOverview(bpA);
+  assert(bpOnlyOv && bpOnlyOv.findings.some((f) => f.category === 'Blood Pressure (Omron)'), 'evaluateBpOnlyOverview missing BP findings');
+  const combinedOv = DSP.evaluateClinicalOverview({
+    isSixLead: true,
+    ecgFs: 300,
+    leadsMv: sPvc.filt,
+    beats: sPvc.det.beats,
+    metrics: sPvc.det.metrics,
+    bpRecord: analyzeBP({ slot: 2, user: 1, timestamp: new Date(), sys: 152, dia: 94, bpm: 105, ihb: true, mov: false, valid: true, rawHex: '' })
+  });
+  assert(combinedOv.severity === 'concern', 'Stage 2 BP should elevate combined overview to concern');
+  assert(combinedOv.overviewText.includes('Paired Omron BP: 152/94 mmHg'), 'Combined overview narrative missing BP summary');
+  assert(combinedOv.findings.some((f) => f.title.includes('Stage 2 Hypertension')), 'Combined overview missing Stage 2 finding');
+  assert(combinedOv.findings.some((f) => f.title.includes('Irregular Heartbeat (IHB)')), 'Combined overview missing IHB finding');
+  assert(combinedOv.findings.some((f) => f.title.includes('Cuff Pulse vs. ECG Rate Difference')), 'Combined overview missing pulse-vs-ECG concordance check');
+
+  // Synthetic Omron BP generator (both normal and forced flagged)
+  const synthNormal = generateSyntheticBpRecords(4, { forceFlagged: false });
+  const synthFlagged = generateSyntheticBpRecords(4, { forceFlagged: true });
+  assert(synthNormal.length === 4 && synthNormal.every((r) => r.valid && r.synthetic), 'Synthetic normal BP records invalid');
+  assert(synthFlagged[0].stage !== 'Normal' || synthFlagged[0].ihb || synthFlagged[0].mov, 'Forced flagged synthetic BP should produce a flagged Slot 0');
+  assert(html.includes('id="guideTabOmron"') && html.includes('id="guidePaneOmron"'), 'index.html missing Omron Device Guide tab/pane');
+
+  // CSP & Trusted Types check on omron-test.html and omron-ui.js
+  const omronHtml = fs.readFileSync(new URL('./omron-test.html', import.meta.url), 'utf8');
+  const omronUiJs = fs.readFileSync(new URL('./omron-ui.js', import.meta.url), 'utf8');
+  assert(!omronHtml.includes('<style>') && !/<script[^>]*>\s*[^<\s]/.test(omronHtml), 'omron-test.html must not contain inline <style> or <script> blocks');
+  assert(!omronUiJs.includes('.innerHTML'), 'omron-ui.js must not use .innerHTML (blocked by require-trusted-types-for script)');
+  assert(html.includes('id="omronMount"') && html.includes('./omron-bridge.js'), 'index.html missing Omron Companion mount or bridge script');
+
+  console.log('   PASS: 14B BE / 16B LE decoders, detectProfile, correlateBpToEcg, CSV import, Overview BP findings, PDF BP band & CSP check OK!');
   console.log('ALL UNIFIED SUITE TESTS PASSED!');
 }
 

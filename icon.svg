@@ -1,6 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Kardia Reader Web Icon">
-  <rect width="128" height="128" rx="28" fill="#090e12"/>
-  <rect x="6" y="6" width="116" height="116" rx="23" fill="none" stroke="#3ef3c2" stroke-opacity="0.22" stroke-width="2"/>
-  <path d="M16 68 H38 L46 52 L55 86 L65 26 L75 96 L84 60 L92 68 H112"
-        fill="none" stroke="#3ef3c2" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="CardioLocal ECG and Blood Pressure Web App Icon">
+  <defs>
+    <linearGradient id="clBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#090e14"/>
+    </linearGradient>
+    <linearGradient id="clBp" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#f43f5e"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#clBg)"/>
+  <!-- Subtle 5 mm ECG grid -->
+  <g stroke="#3ef3c2" stroke-opacity="0.09" stroke-width="1.2">
+    <line x1="32" y1="14" x2="32" y2="114"/>
+    <line x1="64" y1="14" x2="64" y2="114"/>
+    <line x1="96" y1="14" x2="96" y2="114"/>
+    <line x1="14" y1="36" x2="114" y2="36"/>
+    <line x1="14" y1="68" x2="114" y2="68"/>
+    <line x1="14" y1="100" x2="114" y2="100"/>
+  </g>
+  <rect x="6" y="6" width="116" height="116" rx="23" fill="none" stroke="#3ef3c2" stroke-opacity="0.28" stroke-width="2"/>
+  <!-- Mint ECG QRS waveform -->
+  <path d="M16 56 H36 L44 43 L52 70 L62 22 L72 78 L80 48 L88 56 H112"
+        fill="none" stroke="#3ef3c2" stroke-width="6.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Arterial BP systolic/diastolic bar pair -->
+  <rect x="24" y="92" width="54" height="8" rx="4" fill="url(#clBp)"/>
+  <rect x="24" y="104" width="34" height="7" rx="3.5" fill="#38bdf8" fill-opacity="0.72"/>
+  <circle cx="96" cy="99" r="9" fill="none" stroke="#38bdf8" stroke-width="3.2"/>
+  <circle cx="96" cy="99" r="3.2" fill="#f43f5e"/>
 </svg>

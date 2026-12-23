@@ -1,5 +1,5 @@
 /**
- * Kardia ECG Suite — Industry-Standard Vector PDF 1.4, Editable Vector SVG & PNG Generator
+ * CardioLocal — Industry-Standard Vector PDF 1.4, Editable Vector SVG & PNG Generator
  *
  * Credits & Open-Source Attribution:
  *   - ShaneBreazeale/kardia-rs (MIT OR Apache-2.0):
@@ -398,16 +398,50 @@
       6.3,
       marginXMm,
       footY,
-      'Client-side Kardia ECG Suite  \u00b7  Credits: Skjld-labs/kardia-ecg-reader-macos-public, ShaneBreazeale/kardia-rs, joshuamcateer/kardiadecode  \u00b7  Print 100% scale (1 sq = 1 mm).'
+      'CardioLocal Web Suite  \u00b7  Credits: Skjld-labs/kardia-ecg-reader-macos-public, ShaneBreazeale/kardia-rs, joshuamcateer/kardiadecode  \u00b7  Print 100% scale (1 sq = 1 mm).'
     );
+    pc.restore();
+  }
+
+  const BP_BAND_RESERVE_MM = 20.0; // ~57-64 pt band above the rose ECG grid when a BP record is attached
+
+  function drawBpSummaryBand(pc, record, xMm, topYMm, widthMm, heightMm) {
+    if (!record) return;
+    const ts = record.timestamp
+      ? (record.timestamp instanceof Date ? record.timestamp.toLocaleString() : String(record.timestamp))
+      : 'Unknown time';
+    const flags = [record.ihb ? 'IHB' : null, record.mov ? 'MOV' : null].filter(Boolean).join(', ') || 'None';
+    const model = record.modelLabel || 'OMRON BP786N';
+    const pulsePressure = Number.isFinite(record.pulsePressure) ? record.pulsePressure : (record.sys - record.dia);
+    const mapVal = Number.isFinite(record.map) ? record.map : Math.round(record.dia + pulsePressure / 3);
+    const siVal = Number.isFinite(record.shockIndex) ? record.shockIndex : +(record.bpm / record.sys).toFixed(2);
+    const rppVal = Number.isFinite(record.rpp) ? record.rpp : (record.sys * record.bpm);
+    const stage = record.stage || 'Unstaged';
+
+    const line1 = model + '  |  ' + record.sys + '/' + record.dia + ' mmHg  |  Pulse: ' + record.bpm + ' bpm  |  ' + stage;
+    const line2 = 'MAP: ' + mapVal + ' mmHg   PP: ' + pulsePressure + ' mmHg   SI: ' + siVal + '   RPP: ' + rppVal + '   Flags: ' + flags + '   (' + ts + ')';
+
+    pc.save();
+    pc.setFillRgb(0.95, 0.96, 0.98);
+    pc.fillRectMm(xMm, topYMm, widthMm, heightMm);
+    pc.setStrokeRgb(0.75, 0.78, 0.82);
+    pc.setLineWidthPt(0.75);
+    pc.strokeRectMm(xMm, topYMm, widthMm, heightMm);
+    pc.setFillRgb(0.10, 0.12, 0.16);
+    pc.textMm('F2', 9.5, xMm + 3.5, topYMm + 6.5, line1);
+    pc.setFillRgb(0.30, 0.34, 0.40);
+    pc.textMm('F1', 8.0, xMm + 3.5, topYMm + 12.6, line2);
     pc.restore();
   }
 
   function renderSixLead2x3Page(pc, report, startSec, pageNum, totalPages, marginXMm) {
     const calColW = 10.0, dataW = 250.0, totalW = 260.0;
-    const gridTopY = 40.5, gridH = 160.0;
+    const hasBp = Boolean(report.bpRecord);
+    const gridTopY = hasBp ? (40.5 + BP_BAND_RESERVE_MM) : 40.5;
+    const gridH = hasBp ? (160.0 - BP_BAND_RESERVE_MM) : 160.0;
 
     drawReportHeaderAndFooter(pc, report, pageNum, totalPages, marginXMm, totalW);
+    if (hasBp) drawBpSummaryBand(pc, report.bpRecord, marginXMm, 40.0, totalW, 17.5);
     drawEcgMillimeterGrid(pc, marginXMm, gridTopY, totalW, gridH);
 
     const paperSpeed = report.paperSpeed || 25;
@@ -459,9 +493,12 @@
 
   function renderSixLeadFullWidthPage(pc, report, startSec, pageNum, totalPages, marginXMm) {
     const calColW = 10.0, dataW = 250.0, totalW = 260.0;
-    const gridTopY = 40.5, gridH = 156.0;
+    const hasBp = Boolean(report.bpRecord);
+    const gridTopY = hasBp ? (40.5 + BP_BAND_RESERVE_MM) : 40.5;
+    const gridH = hasBp ? (156.0 - BP_BAND_RESERVE_MM) : 156.0;
 
     drawReportHeaderAndFooter(pc, report, pageNum, totalPages, marginXMm, totalW);
+    if (hasBp) drawBpSummaryBand(pc, report.bpRecord, marginXMm, 40.0, totalW, 17.5);
     drawEcgMillimeterGrid(pc, marginXMm, gridTopY, totalW, gridH);
 
     const paperSpeed = report.paperSpeed || 25;
@@ -492,9 +529,12 @@
 
   function renderSingleLead3RowPage(pc, report, pageStartSec, pageNum, totalPages, marginXMm) {
     const calColW = 10.0, dataW = 250.0, totalW = 260.0;
-    const gridTopY = 40.5, gridH = 156.0;
+    const hasBp = Boolean(report.bpRecord);
+    const gridTopY = hasBp ? (40.5 + BP_BAND_RESERVE_MM) : 40.5;
+    const gridH = hasBp ? (156.0 - BP_BAND_RESERVE_MM) : 156.0;
 
     drawReportHeaderAndFooter(pc, report, pageNum, totalPages, marginXMm, totalW);
+    if (hasBp) drawBpSummaryBand(pc, report.bpRecord, marginXMm, 40.0, totalW, 17.5);
     drawEcgMillimeterGrid(pc, marginXMm, gridTopY, totalW, gridH);
 
     const paperSpeed = report.paperSpeed || 25;
@@ -662,7 +702,10 @@
     const mLine = (m && Number.isFinite(m.hr))
       ? ('Vent Rate: ' + Math.round(m.hr) + ' BPM | PR: ' + (m.pr || '--') + ' ms | QRS: ' + (m.qrs || '--') + ' ms | QT/QTcB/QTcF: ' + (m.qt || '--') + '/' + (m.qtcB || '--') + '/' + (m.qtcF || '--') + ' ms')
       : 'Insufficient complexes for interval estimation';
-    svg.push('<text x="' + marginX.toFixed(2) + '" y="20" font-family="Courier New,monospace" font-size="2.7" fill="#0f172a">' + escapeXml(mLine) + '</text>');
+    const bpSuffix = report.bpRecord && Number.isFinite(report.bpRecord.sys)
+      ? ('  |  Omron BP: ' + Math.round(report.bpRecord.sys) + '/' + Math.round(report.bpRecord.dia) + ' mmHg (' + Math.round(report.bpRecord.bpm) + ' BPM, ' + (report.bpRecord.stage || 'BP') + ')')
+      : '';
+    svg.push('<text x="' + marginX.toFixed(2) + '" y="20" font-family="Courier New,monospace" font-size="2.7" fill="#0f172a">' + escapeXml(mLine + bpSuffix) + '</text>');
     if (report.overview) {
       svg.push('<text x="' + marginX.toFixed(2) + '" y="25" font-family="Helvetica,Arial,sans-serif" font-size="2.7" font-weight="700" fill="#b42318">Summary: ' + escapeXml(report.overview.headline) + '</text>');
       svg.push('<text x="' + marginX.toFixed(2) + '" y="29.5" font-family="Helvetica,Arial,sans-serif" font-size="2.35" fill="#334155">' + escapeXml(truncate(report.overview.overviewText, 145)) + '</text>');
@@ -748,7 +791,10 @@
     const mLine = (m && Number.isFinite(m.hr))
       ? ('HR: ' + Math.round(m.hr) + ' BPM | RR: ' + Math.round(m.meanRR) + ' ms | PR: ' + (m.pr || '--') + ' ms | QRS: ' + (m.qrs || '--') + ' ms | QTcB/QTcF: ' + (m.qtcB || '--') + '/' + (m.qtcF || '--') + ' ms')
       : ('Source: ' + (report.sourceLabel || 'Local'));
-    ctx.fillText(mLine, marginX, 20.0);
+    const bpPngSuffix = report.bpRecord && Number.isFinite(report.bpRecord.sys)
+      ? ('  |  Omron BP: ' + Math.round(report.bpRecord.sys) + '/' + Math.round(report.bpRecord.dia) + ' mmHg (' + (report.bpRecord.stage || 'BP') + ')')
+      : '';
+    ctx.fillText(mLine + bpPngSuffix, marginX, 20.0);
     if (report.overview) {
       ctx.fillStyle = report.overview.severity === 'concern' ? '#b91c1c' : '#0f172a';
       ctx.font = 'bold 2.6px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';

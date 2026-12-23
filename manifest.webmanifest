@@ -1,7 +1,7 @@
 {
-  "name": "Kardia ECG Suite — 6L BLE & AC-009 19 kHz",
-  "short_name": "Kardia Suite",
-  "description": "Client-side Web Bluetooth (KardiaMobile 6L) and 19 kHz Ultrasonic FM (KardiaMobile AC-009) ECG reader, DSP analyzer, and vector PDF report generator.",
+  "name": "CardioLocal — Kardia ECG & Omron BP Web Suite",
+  "short_name": "CardioLocal",
+  "description": "100% client-side browser suite for KardiaMobile 6L BLE, AC-009 19 kHz Ultrasonic FM ECG, and Omron BP786N Classic WLP blood pressure cuffs with automated overview and Vector PDF/SVG reports.",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#090e14",

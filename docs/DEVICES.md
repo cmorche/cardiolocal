@@ -31,3 +31,13 @@ If bare knee/ankle contact isn't convenient, you can rest the 6L on a table and 
 3. Rest two fingers of each hand lightly on the left and right metal pads—the card activates automatically and emits an inaudible `19.0 kHz` FM carrier (`±200 Hz/mV`).
 4. Watch the **Carrier Lock SNR** bar turn green (`> +8 dB`); hold still until the countdown auto-stops (default `30 s`).
 5. **Tip:** If your OS forces aggressive voice noise suppression that attenuates `19 kHz`, record a raw `48 kHz` uncompressed `.wav` externally and drag-and-drop it onto the page.
+
+---
+
+## 4. Omron BP786N / Classic WLP Blood Pressure Cuffs (BLE)
+
+1. **Single-Host Bluetooth Limit:** Turn off Bluetooth on any phone running *Omron Connect* so it does not grab the cuff before your browser connects.
+2. **First-Time Pairing (`-P-` Mode):** Hold the cuff's Bluetooth button for `3–5 s` until `-P-` blinks, then click **1. Pair & Read (-P- Mode)** to program the 16-byte bindkey (persisted in `localStorage`). Rejected bindkeys latch on Classic cuffs until power-cycled.
+3. **Verify Slot 0 Against LCD:** On your first dump, confirm Slot 0 (`SYS`, `DIA`, `PULSE`, timestamp) matches the cuff's LCD before marking unverified profiles (`HEM-7155T`, `HEM-7600T`, `HEM-7361T`) as verified.
+4. **Sequential BP → ECG Workflow:** Measure BP first while sitting quietly with your arm supported at heart level, then record your Kardia ECG within `1–15` minutes. Simultaneous cuff inflation injects EMG/motor artifact into Lead I and drowns out AC-009's 19 kHz carrier.
+5. **Out of Scope:** Newer `0xfe4a` encrypted/bonded Omron models (`HEM-7188T1`, `HEM-7196T1`, `HEM-7380T1`) are not supported by the Classic WLP stack.

@@ -1,5 +1,5 @@
 /**
- * Kardia ECG Suite — Lean Unified Client-Side Application Controller (app.js)
+ * CardioLocal — Lean Unified Client-Side Application Controller (app.js)
  *
  * Credits & Open-Source Attribution:
  *   - ShaneBreazeale/kardia-rs (MIT OR Apache-2.0): https://github.com/ShaneBreazeale/kardia-rs
@@ -53,6 +53,14 @@
       stripRafPending: false,
       fftRafPending: false,
       panAnimId: 0
+    },
+
+    bp: {
+      records: [],
+      selected: null,
+      selectFn: null,
+      correlateFn: null,
+      manualSelection: false
     },
 
     ble: {
@@ -196,11 +204,31 @@
            (state.fm.hasUnsaved && state.fm.rawChannels.length > 0 && !state.fm.synthetic);
   }
 
+  function openModal(id, focusId) {
+    const dlg = $(id);
+    if (!dlg) return;
+    if (typeof dlg.showModal === 'function') {
+      if (!dlg.open) dlg.showModal();
+    } else {
+      dlg.setAttribute('open', '');
+    }
+    if (focusId && $(focusId)) $(focusId).focus();
+  }
+
+  function closeModal(id) {
+    const dlg = $(id);
+    if (!dlg) return;
+    if (typeof dlg.close === 'function') {
+      if (dlg.open) dlg.close();
+    } else {
+      dlg.removeAttribute('open');
+    }
+  }
+
   function guardUnsavedThen(fn) {
     if (hasAnyUnsavedCapture()) {
       state.pendingDiscardAction = fn;
-      $('discardModal').hidden = false;
-      $('cancelDiscardBtn').focus();
+      openModal('discardModal', 'cancelDiscardBtn');
       return;
     }
     fn();
@@ -210,8 +238,27 @@
   // Theme, Device Guide & Hardware Mode Switching
   // =========================================================================
 
-  function applyTheme(theme) {
-    state.theme = theme === 'light' ? 'light' : 'dark';
+  const THEME_STORAGE_KEY = '16bit-theme-mode';
+  const darkMq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+  function getSystemTheme() {
+    return (darkMq && !darkMq.matches) ? 'light' : 'dark';
+  }
+
+  function getStoredThemeOverride() {
+    try {
+      const v = window.localStorage.getItem(THEME_STORAGE_KEY);
+      return (v === 'light' || v === 'dark') ? v : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function applyTheme(override) {
+    const explicit = (override === 'light' || override === 'dark') ? override : null;
+    state.theme = explicit || getSystemTheme();
+    const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
+    if (colorSchemeMeta) colorSchemeMeta.setAttribute('content', explicit || 'light dark');
     document.documentElement.setAttribute('data-theme', state.theme);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', state.theme === 'light' ? '#f1f5f9' : '#090e14');
@@ -223,31 +270,60 @@
   function openDeviceGuide(targetTab) {
     const tab = targetTab || (state.mode === '1l' ? 'ac009' : '6l');
     setDeviceGuideTab(tab);
-    $('deviceGuideModal').hidden = false;
-    $('closeDeviceGuideBtn').focus();
+    openModal('deviceGuideModal', 'closeDeviceGuideBtn');
+  }
+
+  function syncTabGroup(tabs) {
+    tabs.forEach(function (pair) {
+      const btn = $(pair.id);
+      if (!btn) return;
+      btn.classList.toggle('active', pair.active);
+      btn.setAttribute('aria-selected', String(pair.active));
+      btn.setAttribute('tabindex', pair.active ? '0' : '-1');
+    });
+  }
+
+  function wireTablistKeys(tablistEl) {
+    if (!tablistEl) return;
+    tablistEl.addEventListener('keydown', function (e) {
+      const tabs = Array.from(tablistEl.querySelectorAll('[role="tab"]'));
+      const idx = tabs.indexOf(document.activeElement);
+      if (idx < 0) return;
+      let next = -1;
+      if (e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = tabs.length - 1;
+      if (next >= 0) {
+        e.preventDefault();
+        tabs[next].click();
+        tabs[next].focus();
+      }
+    });
   }
 
   function setDeviceGuideTab(tab) {
-    $('guideTab6L').classList.toggle('active', tab === '6l');
-    $('guideTab6L').setAttribute('aria-selected', String(tab === '6l'));
-    $('guideTab6L1L').classList.toggle('active', tab === '6l1l');
-    $('guideTab6L1L').setAttribute('aria-selected', String(tab === '6l1l'));
-    $('guideTabAC009').classList.toggle('active', tab === 'ac009');
-    $('guideTabAC009').setAttribute('aria-selected', String(tab === 'ac009'));
+    syncTabGroup([
+      { id: 'guideTab6L', active: tab === '6l' },
+      { id: 'guideTab6L1L', active: tab === '6l1l' },
+      { id: 'guideTabAC009', active: tab === 'ac009' },
+      { id: 'guideTabOmron', active: tab === 'omron' }
+    ]);
 
     $('guidePane6L').hidden = tab !== '6l';
     $('guidePane6L1L').hidden = tab !== '6l1l';
     $('guidePaneAC009').hidden = tab !== 'ac009';
+    $('guidePaneOmron').hidden = tab !== 'omron';
   }
 
   function switchHardwareMode(mode) {
     state.mode = mode === '1l' ? '1l' : '6l';
     const is6L = state.mode === '6l';
 
-    $('tabMode6L').classList.toggle('active', is6L);
-    $('tabMode6L').setAttribute('aria-selected', String(is6L));
-    $('tabMode1L').classList.toggle('active', !is6L);
-    $('tabMode1L').setAttribute('aria-selected', String(!is6L));
+    syncTabGroup([
+      { id: 'tabMode6L', active: is6L },
+      { id: 'tabMode1L', active: !is6L }
+    ]);
 
     $('pane6L').hidden = !is6L;
     $('pane1L').hidden = is6L;
@@ -274,6 +350,16 @@
     scheduleStripRender();
   }
 
+  function setBannerParts(banner, parts) {
+    const nodes = parts.map(function (part) {
+      if (typeof part === 'string') return document.createTextNode(part);
+      const el = document.createElement(part.tag);
+      el.textContent = part.text;
+      return el;
+    });
+    banner.replaceChildren.apply(banner, nodes);
+  }
+
   function detectEnvironmentBanner() {
     const banner = $('envBanner');
     const ua = navigator.userAgent || '';
@@ -283,10 +369,16 @@
     if (!window.isSecureContext) {
       banner.hidden = false;
       banner.className = 'env-banner';
-      banner.innerHTML =
-        '<strong>Secure Context Notice:</strong> Opened over <code>' + window.location.protocol +
-        '</code>. Live Web Bluetooth and Microphone capture require <code>https://</code> or <code>http://localhost</code>. ' +
-        'File upload, Synthesizer, Automated Overview, and PDF/SVG export work offline here.';
+      setBannerParts(banner, [
+        { tag: 'strong', text: 'Secure Context Notice:' },
+        ' Opened over ',
+        { tag: 'code', text: window.location.protocol },
+        '. Live Web Bluetooth and Microphone capture require ',
+        { tag: 'code', text: 'https://' },
+        ' or ',
+        { tag: 'code', text: 'http://localhost' },
+        '. File upload, Synthesizer, Automated Overview, and PDF/SVG export work offline here.'
+      ]);
       return;
     }
 
@@ -294,16 +386,32 @@
       if (!('bluetooth' in navigator)) {
         banner.hidden = false;
         banner.className = 'env-banner';
-        banner.innerHTML = isIOS
-          ? '<strong>iOS Browser Notice:</strong> Safari omits Web Bluetooth for live 6L BLE. Open in <strong>Bluefy &ndash; Web BLE Browser</strong> on iOS, load a saved 6L CSV, or switch to the <strong>AC-009 19 kHz Audio</strong> tab (which works directly in Safari).'
-          : '<strong>Web Bluetooth Unavailable:</strong> Use Chrome, Chromium, Edge, Brave, or Opera for live 6L BLE connection (CSV replay and AC-009 19 kHz Audio work in all modern browsers).';
+        setBannerParts(banner, isIOS
+          ? [
+              { tag: 'strong', text: 'iOS Browser Notice:' },
+              ' Safari omits Web Bluetooth for live 6L BLE. Open in ',
+              { tag: 'strong', text: 'Bluefy \u2013 Web BLE Browser' },
+              ' on iOS, load a saved 6L CSV, or switch to the ',
+              { tag: 'strong', text: 'AC-009 19 kHz Audio' },
+              ' tab (which works directly in Safari).'
+            ]
+          : [
+              { tag: 'strong', text: 'Web Bluetooth Unavailable:' },
+              ' Use Chrome, Chromium, Edge, Brave, or Opera for live 6L BLE connection (CSV replay and AC-009 19 kHz Audio work in all modern browsers).'
+            ]);
         return;
       }
       if (isLinuxDesktop) {
         banner.hidden = false;
         banner.className = 'env-banner env-info';
-        banner.innerHTML =
-          '<strong>Linux + BlueZ Tip:</strong> Enable <code>chrome://flags/#enable-experimental-web-platform-features</code> and pair/trust your 6L once via <code>bluetoothctl</code> or desktop Bluetooth settings.';
+        setBannerParts(banner, [
+          { tag: 'strong', text: 'Linux + BlueZ Tip:' },
+          ' Enable ',
+          { tag: 'code', text: 'chrome://flags/#enable-experimental-web-platform-features' },
+          ' and pair/trust your 6L once via ',
+          { tag: 'code', text: 'bluetoothctl' },
+          ' or desktop Bluetooth settings.'
+        ]);
         return;
       }
     }
@@ -689,15 +797,25 @@
     }
   }
 
+  function pickSimulatedEcgScenario() {
+    const r = Math.random();
+    if (r < 0.45) return { rhythm: 'nsr', bpm: 64 + Math.floor(Math.random() * 18) };
+    if (r < 0.60) return { rhythm: 'pvc', bpm: 68 + Math.floor(Math.random() * 14) };
+    if (r < 0.74) return { rhythm: 'tachy', bpm: 108 + Math.floor(Math.random() * 24) };
+    if (r < 0.87) return { rhythm: 'brady', bpm: 44 + Math.floor(Math.random() * 10) };
+    return { rhythm: 'afib', bpm: 88 + Math.floor(Math.random() * 34) };
+  }
+
   function beginBleLiveSimulation(synthCfg) {
     const b = state.ble;
     if (b.busy) return;
     b.sessionId++;
     const sid = b.sessionId;
+    const picked = synthCfg ? null : pickSimulatedEcgScenario();
     const cfg = synthCfg || {
-      bpm: 72,
+      bpm: picked.bpm,
       duration: Number($('bleDurationSelect').value) || 30,
-      rhythm: 'nsr',
+      rhythm: picked.rhythm,
       mains: '60',
       wander: 'resp'
     };
@@ -969,7 +1087,8 @@
       beats: det.beats,
       metrics: det.metrics,
       frontalAxisDeg: qrsAxis,
-      transport: extracted.transport
+      transport: extracted.transport,
+      bpRecord: state.bp.selected
     });
 
     if (!isLiveInterim) {
@@ -1088,7 +1207,8 @@
       leadsMv: [filt.denoised],
       beats: det.beats,
       metrics: det.metrics,
-      carrierSnrDb: snrDb
+      carrierSnrDb: snrDb,
+      bpRecord: state.bp.selected
     });
 
     const totalDur = filt.denoised.length / Math.max(1, ecgFs);
@@ -1465,10 +1585,24 @@
       : ov.findings;
 
     if (!list.length) {
+      const emptyWrap = document.createElement('div');
+      emptyWrap.className = 'findings-empty-row';
       const empty = document.createElement('div');
       empty.className = 'finding-detail';
       empty.textContent = 'No points of concern or borderline findings flagged.';
-      grid.appendChild(empty);
+      emptyWrap.appendChild(empty);
+      if (flaggedOnly && ov.findings.length > 0) {
+        const showAllBtn = document.createElement('button');
+        showAllBtn.type = 'button';
+        showAllBtn.className = 'btn btn-sm';
+        showAllBtn.textContent = 'Show all checks';
+        showAllBtn.addEventListener('click', function () {
+          $('chkFlaggedOnly').checked = false;
+          renderSummaryOverview();
+        });
+        emptyWrap.appendChild(showAllBtn);
+      }
+      grid.appendChild(emptyWrap);
       return;
     }
 
@@ -2003,6 +2137,7 @@
       beats: a.beats,
       metrics: a.metrics,
       overview: a.overview,
+      bpRecord: state.bp.selected,
       frontalAxisDeg: a.frontalAxisDeg,
       focusStartSec: a.viewStartSec,
       sourceLabel: anonymize ? 'Anonymized research capture' : a.sourceLabel,
@@ -2039,7 +2174,20 @@
       } catch (_) {}
     }
     $('sharePdfBtn').hidden = !canSharePdf;
-    $('pdfModal').hidden = false;
+    const pdfBpBadge = $('pdfBpStatusBadge');
+    if (pdfBpBadge) {
+      const bp = state.bp.selected;
+      if (bp && Number.isFinite(bp.sys) && Number.isFinite(bp.dia)) {
+        const isConcern = bp.sys >= 140 || bp.dia >= 90 || bp.sys < 90 || bp.dia < 60;
+        const isInterest = !isConcern && (bp.sys >= 120 || bp.dia >= 80 || bp.ihb || bp.mov);
+        pdfBpBadge.textContent = 'BP Attached: ' + Math.round(bp.sys) + '/' + Math.round(bp.dia) + ' mmHg (' + (bp.stage || 'BP') + ')';
+        pdfBpBadge.className = 'badge ' + (isConcern ? 'badge-rose' : (isInterest ? 'badge-amber' : 'badge-mint'));
+      } else {
+        pdfBpBadge.textContent = 'No BP Attached to Report';
+        pdfBpBadge.className = 'badge badge-sky';
+      }
+    }
+    openModal('pdfModal', 'downloadPdfBtn');
     $('downloadPdfBtn').focus();
   }
 
@@ -2185,7 +2333,24 @@
     // Mode & Theme
     $('tabMode6L').addEventListener('click', function () { switchHardwareMode('6l'); });
     $('tabMode1L').addEventListener('click', function () { switchHardwareMode('1l'); });
-    $('themeToggleBtn').addEventListener('click', function () { applyTheme(state.theme === 'dark' ? 'light' : 'dark'); });
+    $('themeToggleBtn').addEventListener('click', function () {
+      const target = state.theme === 'dark' ? 'light' : 'dark';
+      if (target === getSystemTheme()) {
+        try { window.localStorage.removeItem(THEME_STORAGE_KEY); } catch (_) {}
+        applyTheme(null);
+      } else {
+        try { window.localStorage.setItem(THEME_STORAGE_KEY, target); } catch (_) {}
+        applyTheme(target);
+      }
+    });
+    if (darkMq && darkMq.addEventListener) {
+      darkMq.addEventListener('change', function () {
+        if (!getStoredThemeOverride()) applyTheme(null);
+      });
+    }
+    window.addEventListener('storage', function (e) {
+      if (e.key === THEME_STORAGE_KEY) applyTheme(getStoredThemeOverride());
+    });
 
     // Supported Devices Guide Modal
     $('openDeviceGuideBtn').addEventListener('click', function () { openDeviceGuide(); });
@@ -2193,8 +2358,8 @@
     $('guideTab6L').addEventListener('click', function () { setDeviceGuideTab('6l'); });
     $('guideTab6L1L').addEventListener('click', function () { setDeviceGuideTab('6l1l'); });
     $('guideTabAC009').addEventListener('click', function () { setDeviceGuideTab('ac009'); });
-    $('closeDeviceGuideBtn').addEventListener('click', function () { $('deviceGuideModal').hidden = true; });
-    $('deviceGuideModal').addEventListener('click', function (e) { if (e.target === $('deviceGuideModal')) $('deviceGuideModal').hidden = true; });
+    $('guideTabOmron').addEventListener('click', function () { setDeviceGuideTab('omron'); });
+    $('closeDeviceGuideBtn').addEventListener('click', function () { closeModal('deviceGuideModal'); });
 
     // Summary Overview filter & Jump buttons
     $('chkFlaggedOnly').addEventListener('change', renderSummaryOverview);
@@ -2224,7 +2389,7 @@
         try { canShareZip = navigator.canShare({ files: [new File([new Uint8Array([80, 75])], 'a.zip', { type: 'application/zip' })] }); } catch (_) {}
       }
       $('shareSessionBtn').hidden = !canShareZip;
-      $('saveModal').hidden = false;
+      openModal('saveModal', 'sessionNameInput');
       $('saveZipBtn').focus();
     });
     $('pdfQuickBleBtn').addEventListener('click', openPdfModal);
@@ -2275,12 +2440,14 @@
     $('pdfQuickFmBtn').addEventListener('click', openPdfModal);
     $('demoFmBtn').addEventListener('click', function () {
       guardUnsavedThen(function () {
-        const demo = DSP.generateSyntheticFmAudio({ bpm: 72, duration: 15, rhythm: 'nsr' });
+        const picked = pickSimulatedEcgScenario();
+        const demo = DSP.generateSyntheticFmAudio({ bpm: picked.bpm, duration: 15, rhythm: picked.rhythm });
         state.fm.rawChannels = [demo.audio];
         state.fm.audioFs = demo.fs;
         state.fm.sourceName = demo.label;
         state.fm.synthetic = true;
         state.fm.hasUnsaved = false;
+        logEvent('Generated synthetic 19 kHz FM ECG (' + picked.rhythm.toUpperCase() + ' ' + picked.bpm + ' BPM).');
         runFmDspPipeline();
       });
     });
@@ -2370,18 +2537,34 @@
 
     // Tables & Analysis Exports
     $('tabBeats').addEventListener('click', function () {
-      $('tabBeats').classList.add('active');
-      $('tabSamples').classList.remove('active');
+      syncTabGroup([
+        { id: 'tabBeats', active: true },
+        { id: 'tabSamples', active: false }
+      ]);
       $('paneBeats').hidden = false;
       $('paneSamples').hidden = true;
     });
     $('tabSamples').addEventListener('click', function () {
-      $('tabSamples').classList.add('active');
-      $('tabBeats').classList.remove('active');
+      syncTabGroup([
+        { id: 'tabBeats', active: false },
+        { id: 'tabSamples', active: true }
+      ]);
       $('paneSamples').hidden = false;
       $('paneBeats').hidden = true;
       renderSamplesTable();
     });
+    document.querySelectorAll('[role="tablist"]').forEach(wireTablistKeys);
+
+    const omronToggleBtn = $('btnToggleOmronPanel');
+    const omronBodyWrap = $('omronBodyWrap');
+    if (omronToggleBtn && omronBodyWrap) {
+      omronToggleBtn.addEventListener('click', function () {
+        const willOpen = omronBodyWrap.hidden;
+        omronBodyWrap.hidden = !willOpen;
+        omronToggleBtn.setAttribute('aria-expanded', String(willOpen));
+        omronToggleBtn.textContent = willOpen ? 'Hide Panel' : 'Sync or Import CSV';
+      });
+    }
     $('beatsTbody').addEventListener('click', function (e) {
       const btn = e.target.closest('button[data-inspect-time]');
       if (!btn) return;
@@ -2417,6 +2600,7 @@
         synthetic: a.synthetic,
         ecgSampleRateHz: a.ecgFs,
         overview: a.overview,
+        bpRecord: state.bp.selected,
         metrics: a.metrics,
         beats: a.beats
       };
@@ -2425,7 +2609,7 @@
 
     // PDF / SVG / PNG Report Modal
     $('openPdfModalBtn').addEventListener('click', function () {
-      if (!state.analysis.hasData) { $('synthModal').hidden = false; return; }
+      if (!state.analysis.hasData) { openModal('synthModal', 'runSynthCurrentModeBtn'); return; }
       openPdfModal();
     });
     $('btnExportPDF').addEventListener('click', openPdfModal);
@@ -2442,7 +2626,7 @@
       const pdfBytes = PDF.generateVectorPdfBytes(payload);
       triggerDownload(new Blob([pdfBytes], { type: 'application/pdf' }), (payload.isSixLead ? 'Kardia-6L-Report-' : 'Kardia-AC009-Report-') + makeTimestampSlug() + '.pdf');
       logEvent('Exported vector PDF 1.4 report (' + (pdfBytes.byteLength / 1024).toFixed(1) + ' KB).');
-      $('pdfModal').hidden = true;
+      closeModal('pdfModal');
     });
     $('sharePdfBtn').addEventListener('click', async function () {
       if (!state.analysis.hasData) return;
@@ -2451,7 +2635,7 @@
       const fn = (payload.isSixLead ? 'Kardia-6L-Report-' : 'Kardia-AC009-Report-') + makeTimestampSlug() + '.pdf';
       try {
         await navigator.share({ title: fn, files: [new File([pdfBytes], fn, { type: 'application/pdf' })] });
-        $('pdfModal').hidden = true;
+        closeModal('pdfModal');
       } catch (_) {}
     });
     $('downloadSvgFromModalBtn').addEventListener('click', function () {
@@ -2459,7 +2643,7 @@
       const payload = buildReportPayload();
       const svgStr = PDF.generateVectorSvgString(payload);
       triggerDownload(new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' }), (payload.isSixLead ? 'Kardia-6L-Report-' : 'Kardia-AC009-Report-') + makeTimestampSlug() + '.svg');
-      $('pdfModal').hidden = true;
+      closeModal('pdfModal');
     });
     $('downloadPngFromModalBtn').addEventListener('click', function () {
       if (!state.analysis.hasData) return;
@@ -2467,20 +2651,30 @@
       PDF.renderHighDpiPngCanvas(payload).toBlob(function (b) {
         if (b) triggerDownload(b, (payload.isSixLead ? 'Kardia-6L-Chart-' : 'Kardia-AC009-Chart-') + makeTimestampSlug() + '.png');
       }, 'image/png');
-      $('pdfModal').hidden = true;
+      closeModal('pdfModal');
     });
-    $('closePdfModalBtn').addEventListener('click', function () { $('pdfModal').hidden = true; });
-    $('pdfModal').addEventListener('click', function (e) { if (e.target === $('pdfModal')) $('pdfModal').hidden = true; });
+    $('closePdfModalBtn').addEventListener('click', function () { closeModal('pdfModal'); });
 
     // Synthesizer Modal
-    $('openSynthModalBtn').addEventListener('click', function () { $('synthModal').hidden = false; $('runSynthCurrentModeBtn').focus(); });
-    $('closeSynthModalBtn').addEventListener('click', function () { $('synthModal').hidden = true; });
-    $('synthModal').addEventListener('click', function (e) { if (e.target === $('synthModal')) $('synthModal').hidden = true; });
+    $('openSynthModalBtn').addEventListener('click', function () { openModal('synthModal', 'runSynthCurrentModeBtn'); });
+    $('closeSynthModalBtn').addEventListener('click', function () { closeModal('synthModal'); });
+
+    const triggerSynthBpFromModal = function () {
+      if (!window.KardiaAppBp || typeof window.KardiaAppBp.synthesize !== 'function') {
+        logEvent('Omron module not ready yet.');
+        return;
+      }
+      const bpMode = $('synthBpProfile').value || 'auto';
+      const opts = bpMode === 'flagged' ? { forceFlagged: true } : (bpMode === 'normal' ? { forceFlagged: false } : {});
+      window.KardiaAppBp.synthesize(opts);
+    };
 
     $('runSynthCurrentModeBtn').addEventListener('click', function () {
-      $('synthModal').hidden = true;
+      const includeBp = $('chkSynthOmronBp').checked;
+      closeModal('synthModal');
       const cfg = readSynthConfig();
       guardUnsavedThen(function () {
+        if (includeBp) triggerSynthBpFromModal();
         if (state.mode === '6l') {
           generateInstantSixLeadSession(cfg);
         } else {
@@ -2495,14 +2689,18 @@
       });
     });
 
+    $('runSynthBpOnlyBtn').addEventListener('click', function () {
+      closeModal('synthModal');
+      triggerSynthBpFromModal();
+    });
+
     $('saveSynthWavBtn').addEventListener('click', function () {
       const gen = DSP.generateSyntheticFmAudio(readSynthConfig());
       triggerDownload(new Blob([DSP.encodeWav16Bytes([gen.audio], gen.fs)], { type: 'audio/wav' }), 'Kardia-19kHz-Test-' + makeTimestampSlug() + '.wav');
     });
 
     // 6L Raw Save Modal
-    $('closeSaveModalBtn').addEventListener('click', function () { $('saveModal').hidden = true; });
-    $('saveModal').addEventListener('click', function (e) { if (e.target === $('saveModal')) $('saveModal').hidden = true; });
+    $('closeSaveModalBtn').addEventListener('click', function () { closeModal('saveModal'); });
     $('saveZipBtn').addEventListener('click', function () {
       const name = sanitizeName($('sessionNameInput').value);
       const files = buildBleArtifacts();
@@ -2513,7 +2711,7 @@
       ]);
       triggerDownload(new Blob([zip], { type: 'application/zip' }), name + '.zip');
       state.ble.hasUnsaved = false;
-      $('saveModal').hidden = true;
+      closeModal('saveModal');
     });
     $('shareSessionBtn').addEventListener('click', async function () {
       const name = sanitizeName($('sessionNameInput').value);
@@ -2526,7 +2724,7 @@
       try {
         await navigator.share({ title: name, files: [new File([zip], name + '.zip', { type: 'application/zip' })] });
         state.ble.hasUnsaved = false;
-        $('saveModal').hidden = true;
+        closeModal('saveModal');
       } catch (_) {}
     });
     $('saveFolderBtn').addEventListener('click', async function () {
@@ -2548,7 +2746,7 @@
         await writeOne('samples.csv', files.samplesCsv);
         await writeOne('metadata.json', files.metadataJson);
         state.ble.hasUnsaved = false;
-        $('saveModal').hidden = true;
+        closeModal('saveModal');
       } catch (_) {}
     });
     $('dlSamplesBtn').addEventListener('click', function () {
@@ -2564,29 +2762,43 @@
       triggerDownload(new Blob([buildBleArtifacts().metadataJson], { type: 'application/json;charset=utf-8' }), name + '-metadata.json');
     });
 
+    $('btnClearBp').addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      state.bp.selected = null;
+      state.bp.manualSelection = false;
+      if (typeof state.bp.selectFn === 'function') state.bp.selectFn(null);
+      else updateBpAttachmentUI();
+    });
+
     // Discard Confirmation Modal
     $('cancelDiscardBtn').addEventListener('click', function () {
       state.pendingDiscardAction = null;
-      $('discardModal').hidden = true;
+      closeModal('discardModal');
     });
     $('confirmDiscardBtn').addEventListener('click', function () {
       const fn = state.pendingDiscardAction;
       state.pendingDiscardAction = null;
-      $('discardModal').hidden = true;
+      closeModal('discardModal');
       state.ble.hasUnsaved = false;
       state.fm.hasUnsaved = false;
       if (typeof fn === 'function') fn();
     });
 
-    document.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Escape') {
-        $('deviceGuideModal').hidden = true;
-        $('pdfModal').hidden = true;
-        $('synthModal').hidden = true;
-        $('saveModal').hidden = true;
-        $('discardModal').hidden = true;
-      }
-    });
+    // Progressive enhancement light-dismiss fallback for <dialog closedby="any"> (e.g. Safari)
+    if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+      const outside = function (e, dialog) {
+        const r = dialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      document.querySelectorAll('dialog[closedby="any"]').forEach(function (dialog) {
+        let pressedOutside = false;
+        dialog.addEventListener('pointerdown', function (e) { pressedOutside = outside(e, dialog); });
+        dialog.addEventListener('pointerup', function (e) {
+          if (pressedOutside && outside(e, dialog)) dialog.close();
+        });
+      });
+    }
 
     window.addEventListener('beforeunload', function (ev) {
       if (hasAnyUnsavedCapture()) {
@@ -2596,13 +2808,117 @@
     });
 
     bindStripCanvasInteractions();
-    applyTheme('dark');
+    applyTheme(getStoredThemeOverride());
     detectEnvironmentBanner();
     resizeBleCanvases();
     syncBleControlsUI();
     updateSharedTelemetryUI();
+    updateBpAttachmentUI();
     scheduleStripRender();
   }
+
+  function updateBpAttachmentUI() {
+    const rec = state.bp.selected;
+    const badge = $('omronAttachedBadge');
+    const clearBtn = $('btnClearBp');
+    const dot = $('omronStatusDot');
+    const meta = $('omronLiveMeta');
+    const liveGrid = $('omronLiveGrid');
+    const hasValidBp = Boolean(rec && Number.isFinite(rec.sys) && Number.isFinite(rec.dia));
+    if (liveGrid) liveGrid.hidden = !hasValidBp;
+
+    if (hasValidBp) {
+      const pp = Number.isFinite(rec.pulsePressure) ? rec.pulsePressure : (rec.sys - rec.dia);
+      const map = Number.isFinite(rec.map) ? rec.map : Math.round(rec.dia + pp / 3);
+      const si = Number.isFinite(rec.shockIndex) ? rec.shockIndex : +(rec.bpm / rec.sys).toFixed(2);
+      const rpp = Number.isFinite(rec.rpp) ? rec.rpp : (rec.sys * rec.bpm);
+      const isConcern = rec.sys >= 140 || rec.dia >= 90 || rec.sys < 90 || rec.dia < 60 || si >= 0.90;
+      const isInterest = !isConcern && (rec.sys >= 120 || rec.dia >= 80 || rec.ihb || rec.mov || pp >= 60 || pp <= 25);
+      const flags = [rec.ihb ? 'IHB' : null, rec.mov ? 'MOV' : null].filter(Boolean);
+      const tsStr = rec.timestamp
+        ? (rec.timestamp instanceof Date ? rec.timestamp.toLocaleString() : String(rec.timestamp))
+        : 'Unknown timestamp';
+
+      badge.textContent = rec.sys + '/' + rec.dia + ' mmHg \u00b7 ' + rec.bpm + ' BPM (' + (rec.stage || 'BP') + ')';
+      badge.className = 'badge ' + (isConcern ? 'badge-rose' : (isInterest ? 'badge-amber' : 'badge-mint'));
+      clearBtn.hidden = false;
+      if (dot) dot.className = 'status-dot is-active';
+
+      $('omronValSysDia').textContent = Math.round(rec.sys) + '/' + Math.round(rec.dia);
+      $('omronValSysDia').className = 'metric-val ' + (isConcern ? 'val-amber' : 'val-mint');
+      $('omronValPulse').textContent = Number.isFinite(rec.bpm) ? String(Math.round(rec.bpm)) : '--';
+      $('omronValMap').textContent = String(map);
+      $('omronValPp').textContent = String(pp);
+      $('omronValSi').textContent = si.toFixed(2);
+      $('omronValRpp').textContent = rpp.toLocaleString();
+      $('omronValFlags').textContent = flags.length ? flags.join(' · ') : (rec.stage === 'Normal' ? 'OK' : (rec.stage || 'OK'));
+      $('omronValFlags').className = 'metric-val ' + (isConcern ? 'val-amber' : (flags.length || isInterest ? 'val-amber' : 'val-mint'));
+      if (meta) {
+        meta.textContent = (rec.modelLabel || 'Omron BP') + ' \u00b7 Slot ' + rec.slot + ' \u00b7 ' + tsStr + (rec.synthetic ? ' \u00b7 [SYNTHETIC]' : '');
+      }
+    } else {
+      badge.textContent = 'No BP Attached';
+      badge.className = 'badge badge-sky';
+      clearBtn.hidden = true;
+      if (dot) dot.className = 'status-dot';
+
+      $('omronValSysDia').textContent = '--/--';
+      $('omronValSysDia').className = 'metric-val val-mint';
+      $('omronValPulse').textContent = '--';
+      $('omronValMap').textContent = '--';
+      $('omronValPp').textContent = '--';
+      $('omronValSi').textContent = '--';
+      $('omronValRpp').textContent = '--';
+      $('omronValFlags').textContent = '--';
+      $('omronValFlags').className = 'metric-val val-amber';
+      if (meta) {
+        meta.textContent = 'No Omron BP reading captured yet. Click Sync or Import CSV to pair a BP786N cuff, or use Synthesizer to generate paired ECG & BP test data.';
+      }
+    }
+
+    const a = state.analysis;
+    if (a.hasData) {
+      a.overview = DSP.evaluateClinicalOverview({
+        isSixLead: a.isSixLead,
+        ecgFs: a.ecgFs,
+        leadsMv: a.filteredLeadsMv,
+        beats: a.beats,
+        metrics: a.metrics,
+        frontalAxisDeg: a.frontalAxisDeg,
+        transport: a.transport,
+        carrierSnrDb: a.carrierSnrDb,
+        bpRecord: state.bp.selected
+      });
+    } else {
+      a.overview = rec ? DSP.evaluateBpOnlyOverview(rec) : null;
+    }
+    renderSummaryOverview();
+  }
+
+  window.KardiaAppBp = {
+    onRecordsLoaded: function (records, selectFn, correlateFn) {
+      state.bp.records = Array.isArray(records) ? records : [];
+      state.bp.selectFn = typeof selectFn === 'function' ? selectFn : null;
+      state.bp.correlateFn = typeof correlateFn === 'function' ? correlateFn : null;
+      if (state.bp.correlateFn && state.bp.records.length) {
+        const matched = state.bp.correlateFn(state.bp.records, new Date(), 15);
+        if (matched && state.bp.selectFn && (!state.bp.selected || matched.slot !== state.bp.selected.slot)) {
+          state.bp.selectFn(matched);
+          state.bp.manualSelection = false;
+          logEvent('Auto-correlated Omron BP reading: ' + matched.sys + '/' + matched.dia + ' mmHg (' + matched.stage + ').');
+        }
+      }
+    },
+    onRecordSelected: function (rec) {
+      const prevSlot = state.bp.selected ? state.bp.selected.slot : null;
+      state.bp.selected = rec || null;
+      state.bp.manualSelection = Boolean(rec);
+      updateBpAttachmentUI();
+      if (rec && rec.slot !== prevSlot) {
+        logEvent('Attached Omron BP reading to Overview & PDF: ' + rec.sys + '/' + rec.dia + ' mmHg, Pulse ' + rec.bpm + ' BPM.');
+      }
+    }
+  };
 
   function readSynthConfig() {
     return {

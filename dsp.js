@@ -1,5 +1,5 @@
 /**
- * Kardia ECG Suite — Unified Signal Processing, Median-Beat & Automated Overview Engine (dsp.js)
+ * CardioLocal — Unified Signal Processing, Median-Beat & Automated Overview Engine (dsp.js)
  *
  * Credits & Open-Source Attribution:
  *   - ShaneBreazeale/kardia-rs (MIT OR Apache-2.0):
@@ -844,6 +844,115 @@
    * Returns a plain-English research summary overview plus categorized findings
    * (`concern`, `interest`, `normal`) with optional `inspectTimeSec` beat jump links.
    */
+  function evaluateBpFindings(bp, ecgMetrics) {
+    const findings = [];
+    if (!bp || !Number.isFinite(bp.sys) || !Number.isFinite(bp.dia)) return findings;
+
+    const add = function (severity, title, detail) {
+      findings.push({
+        severity: severity,
+        category: 'Blood Pressure (Omron)',
+        title: title,
+        detail: detail,
+        inspectTimeSec: null
+      });
+    };
+
+    const sys = Math.round(bp.sys);
+    const dia = Math.round(bp.dia);
+    const bpm = Number.isFinite(bp.bpm) ? Math.round(bp.bpm) : null;
+    const pp = Number.isFinite(bp.pulsePressure) ? bp.pulsePressure : (sys - dia);
+    const map = Number.isFinite(bp.map) ? bp.map : Math.round(dia + pp / 3);
+    const si = Number.isFinite(bp.shockIndex) ? bp.shockIndex : (bpm && sys > 0 ? +(bpm / sys).toFixed(2) : null);
+    const rpp = Number.isFinite(bp.rpp) ? bp.rpp : (bpm ? sys * bpm : null);
+    const tsNote = bp.timestamp
+      ? (' Recorded ' + (bp.timestamp instanceof Date ? bp.timestamp.toLocaleString() : String(bp.timestamp)) + '.')
+      : '';
+
+    if (sys > 180 || dia > 120) {
+      add('concern', 'Hypertensive Crisis BP (' + sys + '/' + dia + ' mmHg)',
+        'Paired Omron reading exceeds 180/120 mmHg (MAP ' + map + ' mmHg, PP ' + pp + ' mmHg). Repeat after 5 min rest and seek prompt medical evaluation if persistent or symptomatic.' + tsNote);
+    } else if (sys >= 140 || dia >= 90) {
+      add('concern', 'Stage 2 Hypertension (' + sys + '/' + dia + ' mmHg)',
+        'Paired Omron reading falls in ACC/AHA Stage 2 range (>=140 or >=90 mmHg; MAP ' + map + ' mmHg, PP ' + pp + ' mmHg).' + tsNote);
+    } else if (sys < 90 || dia < 60) {
+      add('concern', 'Low Blood Pressure / Hypotension (' + sys + '/' + dia + ' mmHg)',
+        'Paired Omron reading is below 90/60 mmHg (MAP ' + map + ' mmHg). Correlate with symptoms such as lightheadedness or fatigue.' + tsNote);
+    } else if (sys >= 130 || dia >= 80) {
+      add('interest', 'Stage 1 Hypertension (' + sys + '/' + dia + ' mmHg)',
+        'Paired Omron reading falls in ACC/AHA Stage 1 range (130-139 / 80-89 mmHg; MAP ' + map + ' mmHg, PP ' + pp + ' mmHg).' + tsNote);
+    } else if (sys >= 120 && dia < 80) {
+      add('interest', 'Elevated Blood Pressure (' + sys + '/' + dia + ' mmHg)',
+        'Paired Omron reading is in the Elevated range (120-129 / <80 mmHg; MAP ' + map + ' mmHg, PP ' + pp + ' mmHg).' + tsNote);
+    } else {
+      add('normal', 'Normal Blood Pressure (' + sys + '/' + dia + ' mmHg)',
+        'Paired Omron reading is within normal resting ACC/AHA bounds (<120/<80 mmHg; MAP ' + map + ' mmHg, PP ' + pp + ' mmHg).' + tsNote);
+    }
+
+    if (bp.ihb) {
+      add('interest', 'Omron Irregular Heartbeat (IHB) Flagged',
+        'The cuff oscillometric sensor detected irregular pulse timing during measurement. Cross-check against the paired Kardia ECG rhythm strip for ectopy or AF-like irregularity.');
+    }
+    if (bp.mov) {
+      add('interest', 'Omron Movement Artifact (MOV) Flagged',
+        'Body or arm movement was detected during cuff inflation/deflation, which can skew BP accuracy. Consider taking a repeat resting reading.');
+    }
+    if (pp >= 60) {
+      add('interest', 'Wide Pulse Pressure (' + pp + ' mmHg)',
+        'Pulse pressure (SYS - DIA) is >= 60 mmHg (MAP ' + map + ' mmHg). Wide pulse pressure can reflect arterial stiffness or elevated stroke volume.');
+    } else if (pp <= 25) {
+      add('interest', 'Narrow Pulse Pressure (' + pp + ' mmHg)',
+        'Pulse pressure (SYS - DIA) is <= 25 mmHg (MAP ' + map + ' mmHg).');
+    }
+    if (si !== null && si >= 0.90) {
+      add('concern', 'Elevated Shock Index (' + si.toFixed(2) + ')',
+        'Heart rate divided by systolic BP (HR/SBP = ' + bpm + '/' + sys + ') is >= 0.90 (typical resting range 0.50-0.70).');
+    }
+    if (rpp !== null && rpp >= 12000) {
+      add('interest', 'Elevated Rate-Pressure Product (RPP ' + rpp.toLocaleString() + ')',
+        'SYS x Pulse (' + sys + ' x ' + bpm + ') >= 12,000 mmHg*BPM, indicating elevated myocardial workload proxy at capture.');
+    }
+    if (bpm !== null && ecgMetrics && Number.isFinite(ecgMetrics.hr)) {
+      const ecgHr = Math.round(ecgMetrics.hr);
+      const diff = Math.abs(bpm - ecgHr);
+      if (diff >= 15) {
+        add('interest', 'Cuff Pulse vs. ECG Rate Difference (' + bpm + ' vs ' + ecgHr + ' BPM)',
+          'Omron cuff pulse differs from ECG ventricular rate by ' + diff + ' BPM. This may reflect timing separation between sequential captures, posture change, or pulse deficit during premature beats/AF.');
+      }
+    }
+    return findings;
+  }
+
+  function evaluateBpOnlyOverview(bp) {
+    if (!bp || !Number.isFinite(bp.sys) || !Number.isFinite(bp.dia)) return null;
+    const findings = evaluateBpFindings(bp, null);
+    const rank = { concern: 0, interest: 1, normal: 2 };
+    findings.sort(function (a, b) { return rank[a.severity] - rank[b.severity]; });
+    const concernCount = findings.filter(function (f) { return f.severity === 'concern'; }).length;
+    const interestCount = findings.filter(function (f) { return f.severity === 'interest'; }).length;
+    const severity = concernCount > 0 ? 'concern' : (interestCount > 0 ? 'interest' : 'normal');
+    const sys = Math.round(bp.sys);
+    const dia = Math.round(bp.dia);
+    const bpm = Number.isFinite(bp.bpm) ? Math.round(bp.bpm) : '--';
+    const pp = Number.isFinite(bp.pulsePressure) ? bp.pulsePressure : (sys - dia);
+    const map = Number.isFinite(bp.map) ? bp.map : Math.round(dia + pp / 3);
+    const stage = bp.stage || 'Unstaged';
+
+    return {
+      quality: bp.valid === false ? 'MARGINAL' : 'GOOD',
+      severity: severity,
+      concernCount: concernCount,
+      interestCount: interestCount,
+      headline: 'Omron BP ' + sys + '/' + dia + ' mmHg \u00b7 ' + stage,
+      rhythmSimilarity: 'bp-only',
+      overviewText:
+        'Attached Omron BP reading (' + sys + '/' + dia + ' mmHg, Pulse ' + bpm + ' BPM, MAP ' + map + ' mmHg, PP ' + pp +
+        ' mmHg, ' + stage + '). Record or load a Kardia ECG capture to combine rhythm, interval, and hemodynamic analysis. ' +
+        'Experimental automated research summary\u2014not a medical diagnosis.',
+      findings: findings
+    };
+  }
+
   function evaluateClinicalOverview(ctx) {
     const c = ctx || {};
     const isSixLead = Boolean(c.isSixLead);
@@ -855,6 +964,7 @@
     const m = c.metrics || null;
     const transport = c.transport || null;
     const carrierSnrDb = c.carrierSnrDb;
+    const bpRecord = c.bpRecord || null;
     const findings = [];
 
     const addFinding = function (severity, category, title, detail, inspectTimeSec) {
@@ -958,6 +1068,10 @@
         'Insufficient Clean QRS Complexes (' + beats.length + ' detected)',
         'At least 4 consistent heartbeat complexes are required for automated rate, rhythm, and median-beat interval analysis.'
       );
+      if (bpRecord) {
+        const bpFindings = evaluateBpFindings(bpRecord, null);
+        for (let i = 0; i < bpFindings.length; i++) findings.push(bpFindings[i]);
+      }
       return {
         quality: 'INSUFFICIENT',
         severity: 'concern',
@@ -1242,6 +1356,11 @@
       }
     }
 
+    if (bpRecord) {
+      const bpFindings = evaluateBpFindings(bpRecord, m);
+      for (let i = 0; i < bpFindings.length; i++) findings.push(bpFindings[i]);
+    }
+
     // Sort findings by priority: concern -> interest -> normal
     const rank = { concern: 0, interest: 1, normal: 2 };
     findings.sort(function (a, b) { return rank[a.severity] - rank[b.severity]; });
@@ -1267,10 +1386,19 @@
       ', QTcF ' + (m.qtcF !== null ? m.qtcF + ' ms' : '--') +
       (isSixLead && qrsAxis !== null && qrsAxis !== undefined ? (', QRS axis ' + (qrsAxis >= 0 ? '+' : '') + qrsAxis + '\u00b0*') : '');
 
+    const bpPhrase = bpRecord && Number.isFinite(bpRecord.sys) && Number.isFinite(bpRecord.dia)
+      ? ('Paired Omron BP: ' + Math.round(bpRecord.sys) + '/' + Math.round(bpRecord.dia) + ' mmHg' +
+          (Number.isFinite(bpRecord.bpm) ? (' (Pulse ' + Math.round(bpRecord.bpm) + ' BPM') : ' (') +
+          (Number.isFinite(bpRecord.map) ? (', MAP ' + bpRecord.map + ' mmHg') : '') +
+          (bpRecord.stage ? (', ' + bpRecord.stage) : '') +
+          (bpRecord.ihb ? ', IHB' : '') + (bpRecord.mov ? ', MOV' : '') + '). ')
+      : '';
+
     const overviewText =
       'Analyzed ' + durationSec.toFixed(1) + ' s ' + (isSixLead ? '6-limb-lead BLE' : 'single-lead 19 kHz FM') +
       ' capture (' + beats.length + ' beats, quality ' + m.quality + '): average ventricular rate ' + hrRound +
       ' BPM showing a ' + rhythmPhrase + ' (' + intervalSummary + '). ' +
+      bpPhrase +
       (concernCount > 0
         ? (concernCount + ' notable finding(s) and ' + interestCount + ' borderline item(s) highlighted below for inspection. ')
         : (interestCount > 0
@@ -1462,6 +1590,8 @@
     delineateMedianComplex: delineateMedianComplex,
     detectBeatsAndMetrics: detectBeatsAndMetrics,
     computeFrontalAxisDegrees: computeFrontalAxisDegrees,
+    evaluateBpFindings: evaluateBpFindings,
+    evaluateBpOnlyOverview: evaluateBpOnlyOverview,
     evaluateClinicalOverview: evaluateClinicalOverview,
     buildBeatSchedule: buildBeatSchedule,
     evaluateSyntheticLeadPairMv: evaluateSyntheticLeadPairMv,
