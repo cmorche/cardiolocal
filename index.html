@@ -362,7 +362,7 @@
       <div class="omron-header-bar">
         <div class="card-title-group">
           <span id="omronStatusDot" class="status-dot"></span>
-          <h2 id="omronCardHeading" class="card-title">Omron Blood Pressure Companion (BP786N / Classic BLE)</h2>
+          <h2 id="omronCardHeading" class="card-title">Omron &amp; BLE Blood Pressure Companion (14 WLP Models + 0x1810)</h2>
           <span id="omronAttachedBadge" class="badge badge-sky">No BP Attached</span>
         </div>
         <div class="card-title-group">
@@ -714,7 +714,9 @@
           &bull; <a href="https://github.com/ShaneBreazeale/kardia-rs" target="_blank" rel="noopener noreferrer">ShaneBreazeale/kardia-rs</a> (MIT OR Apache-2.0) — KardiaMobile 6L BLE M2 protocol evidence, test vectors, electrode-rail mapping, provisional <code>10 mV / 65536</code> scale, aligned median-beat delineation, and vector SVG/PDF report concepts.
           &bull; <a href="https://github.com/Skjld-labs/kardia-ecg-reader-macos-public" target="_blank" rel="noopener noreferrer">Skjld-labs/kardia-ecg-reader-macos-public</a> by <strong>Skjld Labs</strong> — macOS Swift 6L BLE reader workflow and lossless M2 CSV/metadata export design.
           &bull; <a href="https://github.com/joshuamcateer/kardiadecode" target="_blank" rel="noopener noreferrer">joshuamcateer/kardiadecode</a> &amp; <strong>KardiaDecode v1.7</strong> — Foundational KardiaMobile AC-009 19 kHz ultrasonic FM (<code>200 Hz/mV</code>) quadrature demodulator and wavelet DSP pipeline.
-          Kardia and KardiaMobile are trademarks of AliveCor, Inc.; unaffiliated with AliveCor.
+          &bull; <a href="https://github.com/userx14/omblepy" target="_blank" rel="noopener noreferrer">userx14/omblepy</a> — Classic Omron WLP (<code>ecbe3980...</code>) EEPROM memory maps and verified 14-model bitfield decoders.
+          &bull; <a href="https://github.com/StanfordSpezi/SpeziDevices" target="_blank" rel="noopener noreferrer">StanfordSpezi/SpeziDevices</a> (<code>SpeziOmron</code>) — Bluetooth SIG Blood Pressure (<code>0x1810</code> / <code>0x2A35</code>) discovery and pairing/transfer insights.
+          Kardia and KardiaMobile are trademarks of AliveCor, Inc.; unaffiliated with AliveCor or Omron Healthcare.
         </p>
         <div id="selfTestStatus" class="selftest-status">Running built-in protocol &amp; DSP verification&hellip;</div>
       </div>
@@ -878,7 +880,7 @@
         <div class="guide-layout">
           <div class="guide-diagram-wrap">
             <svg viewBox="0 0 480 235" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Vector diagram of Omron BP786N Classic WLP Bluetooth pairing and sequential BP to ECG workflow">
-              <text x="240" y="26" text-anchor="middle" fill="#38bdf8" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">OMRON BP786N / CLASSIC WLP (ecbe3980...) — READ-ONLY BLE</text>
+              <text x="240" y="26" text-anchor="middle" fill="#38bdf8" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">OMRON BLE — 14 CLASSIC WLP MODELS + STANDARD 0x1810</text>
               <!-- Cuff Unit -->
               <rect x="26" y="52" width="166" height="122" rx="14" fill="#131c2e" stroke="#38bdf8" stroke-width="2"/>
               <rect x="44" y="68" width="130" height="58" rx="6" fill="#0f172a" stroke="#475569" stroke-width="1.4"/>
@@ -891,26 +893,26 @@
 
               <!-- BLE Link -->
               <line x1="196" y1="112" x2="274" y2="112" stroke="#3ef3c2" stroke-width="2" stroke-dasharray="5 3"/>
-              <text x="235" y="98" text-anchor="middle" fill="#3ef3c2" font-size="9" font-family="ui-monospace,monospace" font-weight="700">4 TX / 4 RX</text>
-              <text x="235" y="128" text-anchor="middle" fill="#94a3b8" font-size="8.5" font-family="ui-monospace,monospace">16B Bindkey</text>
+              <text x="235" y="96" text-anchor="middle" fill="#3ef3c2" font-size="8.8" font-family="ui-monospace,monospace" font-weight="700">WLP / 0x1810</text>
+              <text x="235" y="128" text-anchor="middle" fill="#94a3b8" font-size="8.2" font-family="ui-monospace,monospace">Read-Only BLE</text>
 
               <!-- Sequential Workflow Box -->
               <rect x="278" y="52" width="176" height="122" rx="12" fill="#162032" stroke="#10b981" stroke-width="1.8"/>
               <text x="366" y="74" text-anchor="middle" fill="#10b981" font-size="9.5" font-family="sans-serif" font-weight="700">SEQUENTIAL WORKFLOW</text>
               <text x="294" y="98" fill="#e2e8f0" font-size="9.5" font-family="ui-monospace,monospace">1. Take BP sitting still</text>
-              <text x="294" y="118" fill="#e2e8f0" font-size="9.5" font-family="ui-monospace,monospace">2. Sync EEPROM / CSV</text>
+              <text x="294" y="118" fill="#e2e8f0" font-size="9.5" font-family="ui-monospace,monospace">2. Sync WLP / 0x1810 / CSV</text>
               <text x="294" y="138" fill="#e2e8f0" font-size="9.5" font-family="ui-monospace,monospace">3. Record Kardia ECG</text>
               <text x="294" y="158" fill="#3ef3c2" font-size="8.8" font-family="ui-monospace,monospace">&le;15 min auto-correlate</text>
 
-              <text x="240" y="202" text-anchor="middle" fill="#cbd5e1" font-size="9.2" font-family="ui-monospace,monospace">Verified profiles: BP786N / HEM-7321T / 7322T (14B BE), HEM-7156T / BP7250 (16B LE)</text>
-              <text x="240" y="220" text-anchor="middle" fill="#94a3b8" font-size="8.7" font-family="ui-monospace,monospace">Note: Newer 0xfe4a encrypted cuffs (HEM-7188T1 / 7380T1) are not yet supported.</text>
+              <text x="240" y="200" text-anchor="middle" fill="#cbd5e1" font-size="8.6" font-family="ui-monospace,monospace">14 WLP models: BP786N, 7143T, 7150T, 7155T, 7156T, 7280T, 7322T, 7342T, 7361T, 7377T, 7380T, 7381T, 7530T, 7600T, 6232T</text>
+              <text x="240" y="218" text-anchor="middle" fill="#94a3b8" font-size="8.5" font-family="ui-monospace,monospace">Plus Standard Bluetooth SIG Blood Pressure (0x1810 / 0x2A35) for OS-paired cuffs.</text>
             </svg>
           </div>
           <ol class="guide-steps">
             <li><strong>Single-Host Bluetooth Limit:</strong> Turn off Bluetooth on any phone running <em>Omron Connect</em> so it does not grab the cuff before your browser connects.</li>
-            <li><strong>First-Time Pairing (<code>-P-</code> Mode):</strong> Hold the cuff's Bluetooth button for 3&ndash;5 seconds until <code>-P-</code> blinks, then click <strong>1. Pair &amp; Read (-P- Mode)</strong> to program the 16-byte bindkey (stored in <code>localStorage</code>). Rejected bindkeys latch until the cuff is power-cycled.</li>
-            <li><strong>Read-Only EEPROM &amp; Verification:</strong> Only read commands (<code>0x0000 / 0x0100 / 0x0f00</code>) are sent; calibration blocks are never written. On first sync, verify Slot 0 (<code>SYS/DIA/PULSE</code>, timestamp) matches the LCD.</li>
-            <li><strong>Take BP &amp; ECG Sequentially:</strong> Inflating the cuff introduces motor/EMG noise and drowns out AC-009's 19 kHz carrier. Take BP first, then capture your ECG within 1&ndash;15 minutes—or click <strong>Synthesize BP Data</strong> / <strong>Import CSV</strong> to test offline.</li>
+            <li><strong>Classic WLP (14 Models, <code>ecbe3980...</code>):</strong> Hold BT for 3&ndash;5s until <code>-P-</code> blinks, then click <strong>1. Pair &amp; Read (-P- Mode)</strong> to program the 16-byte bindkey (stored in <code>localStorage</code>). Rejected bindkeys latch until power-cycled. Subsequent runs use <strong>2. Unlock &amp; Read</strong>.</li>
+            <li><strong>Standard BLE BP (<code>0x1810</code> / <code>0x2A35</code>):</strong> For modern SIG-compliant Omron or generic BLE cuffs, pair in OS Bluetooth settings first, then click <strong>3. Standard BLE BP (0x1810)</strong> and press the cuff BT button briefly for transfer mode.</li>
+            <li><strong>Sequential BP &rarr; ECG &amp; Read-Only Safety:</strong> Only read commands are sent (never calibration writes). Take BP first, then capture your ECG within 1&ndash;15 minutes—or use <strong>Synthesizer</strong> / <strong>Import CSV</strong> offline.</li>
           </ol>
         </div>
       </div>
@@ -1140,6 +1142,6 @@
   <script defer src="./dsp.js"></script>
   <script defer src="./pdf-report.js"></script>
   <script defer src="./app.js?v=7"></script>
-  <script type="module" src="./omron-bridge.js?v=5"></script>
+  <script type="module" src="./omron-bridge.js?v=6"></script>
 </body>
 </html>

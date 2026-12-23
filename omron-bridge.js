@@ -1,8 +1,8 @@
 /**
  * omron-bridge.js — ES module bridge mounting Omron BP panel inside CardioLocal.
  */
-import { mountOmronPanel } from './omron-ui.js?v=5';
-import { correlateBpToEcg } from './omron-ble.js?v=5';
+import { mountOmronPanel } from './omron-ui.js?v=6';
+import { correlateBpToEcg } from './omron-ble.js?v=6';
 
 function bootOmronBridge() {
   const mount = document.getElementById('omronMount');

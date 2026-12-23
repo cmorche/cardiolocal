@@ -1,5 +1,5 @@
-import { OmronClient, DEFAULT_BINDKEY_HEX, analyzeBP } from './omron-ble.js?v=5';
-import { OMRON_PROFILES } from './omron-profiles.js?v=5';
+import { OmronClient, StandardGattBpClient, DEFAULT_BINDKEY_HEX, analyzeBP } from './omron-ble.js?v=6';
+import { OMRON_PROFILES } from './omron-profiles.js?v=6';
 
 const STORAGE_KEY = 'omron_ble_bindkey';
 
@@ -176,6 +176,7 @@ export function mountOmronPanel(container, { onRecordsLoaded = null, onRecordSel
 
   const btnPair = el('button', { id: 'btn-pair', className: 'primary', type: 'button', textContent: '1. Pair & Read (-P- Mode)' });
   const btnRead = el('button', { id: 'btn-read', type: 'button', textContent: '2. Unlock & Read' });
+  const btnGattBp = el('button', { id: 'btn-gatt-bp', type: 'button', textContent: '3. Standard BLE BP (0x1810)' });
   const btnSynthBp = el('button', { id: 'btn-synth-bp', type: 'button', textContent: 'Synthesize BP Data' });
   const btnImportCsv = el('button', { id: 'btn-import-csv', type: 'button', textContent: 'Import CSV' });
   const csvFileInput = el('input', { id: 'omron-csv-file', className: 'hidden-input', type: 'file', accept: '.csv,text/csv' });
@@ -186,7 +187,7 @@ export function mountOmronPanel(container, { onRecordsLoaded = null, onRecordSel
     role: 'log',
     'aria-live': 'polite',
     tabindex: '0',
-    textContent: 'Ready. Hold cuff Bluetooth button 3-5s until -P- blinks for first run. Select any row below to attach it to the PDF.',
+    textContent: 'Ready. Classic WLP (14 models): hold BT 3-5s until -P- blinks for first run. Modern/SIG cuffs: OS-pair then click 3. Standard BLE BP (0x1810).',
   });
   const tableWrap = el('div', {
     id: 'omron-table-wrap',
@@ -202,13 +203,14 @@ export function mountOmronPanel(container, { onRecordsLoaded = null, onRecordSel
       el('label', { for: 'omron-limit' }, ['Slots: ']), limitSelect,
       el('label', { for: 'omron-key' }, ['Bindkey: ']), keyInput,
     ]),
-    el('div', { className: 'row' }, [btnPair, btnRead, btnSynthBp, btnImportCsv, csvFileInput, btnCsv]),
+    el('div', { className: 'row' }, [btnPair, btnRead, btnGattBp, btnSynthBp, btnImportCsv, csvFileInput, btnCsv]),
     logEl,
     tableWrap
   );
 
   let lastRecords = [];
   let selectedSlot = null;
+  let activeGattClient = null;
 
   const log = (msg) => {
     const ts = new Date().toLocaleTimeString();
@@ -354,6 +356,40 @@ export function mountOmronPanel(container, { onRecordsLoaded = null, onRecordSel
 
   btnPair.addEventListener('click', () => runSync(true));
   btnRead.addEventListener('click', () => runSync(false));
+  btnGattBp.addEventListener('click', async () => {
+    if (activeGattClient) {
+      activeGattClient.disconnect();
+      activeGattClient = null;
+      btnGattBp.textContent = '3. Standard BLE BP (0x1810)';
+      log('Disconnected Standard BLE BP (0x1810).');
+      return;
+    }
+    if (!navigator.bluetooth) {
+      log('ERROR: Web Bluetooth is unavailable in this browser/context. Use Chrome, Edge, or Brave over HTTPS (or localhost).');
+      return;
+    }
+    btnPair.disabled = true;
+    btnRead.disabled = true;
+    btnGattBp.textContent = 'Stop BLE BP (0x1810)';
+    const client = new StandardGattBpClient({
+      onLog: log,
+      onRecord: (_rec, allRecords) => {
+        applyLoadedRecords(allRecords.slice(), '0x1810 Indication');
+      },
+    });
+    activeGattClient = client;
+    try {
+      await client.connectAndListen();
+    } catch (err) {
+      log(`0x1810 ERROR: ${err.message}`);
+      client.disconnect();
+      activeGattClient = null;
+      btnGattBp.textContent = '3. Standard BLE BP (0x1810)';
+    } finally {
+      btnPair.disabled = false;
+      btnRead.disabled = false;
+    }
+  });
   const runSynthBp = (opts = {}) => {
     const limit = Math.min(20, Math.max(4, Number(limitSelect.value) || 4));
     const records = generateSyntheticBpRecords(limit, opts);

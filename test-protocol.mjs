@@ -312,8 +312,8 @@ async function main() {
   console.log(`   Verified ${domChecked} $() DOM bindings, ${svgMatches.length} embedded vector SVGs, 3 GitHub attributions, and 100% English-only build!`);
 
   console.log('6. Verifying Omron BP786N / Classic WLP decoders, CSV round-trip, correlation & PDF BP band...');
-  const { parse14ByteBigEndian, parse16ByteLittleEndian, detectProfile } = await import('./omron-profiles.js');
-  const { analyzeBP, correlateBpToEcg } = await import('./omron-ble.js');
+  const { parse14ByteBigEndian, parse14ByteLittleEndian, parse16ByteLittleEndian, detectProfile, OMRON_PROFILES } = await import('./omron-profiles.js');
+  const { analyzeBP, correlateBpToEcg, decodeSfloat16, parseGattBpMeasurement } = await import('./omron-ble.js');
   const { renderBpPdfBlock } = await import('./omron-pdf-block.js');
   const { parseBpCsv, generateSyntheticBpRecords } = await import('./omron-ui.js');
 
@@ -342,24 +342,46 @@ async function main() {
   assert(parse14ByteBigEndian(new Uint8Array(14).fill(0xff)) === null, '14B all-0xFF slot should return null');
   assert(parse16ByteLittleEndian(new Uint8Array(16).fill(0x00)) === null, '16B all-0x00 slot should return null');
 
-  // 14B BE (BP786N) synthetic record: 2026-12-22 06:30:15, 118/76 mmHg, 64 bpm, IHB=1, MOV=0
+  // 14B BE (BP786N / HEM-7322T, omblepy layout) synthetic record: 2026-12-22 06:30:15, 118/76 mmHg, 64 bpm, IHB=1, MOV=0
   const rec14 = new Uint8Array(14);
-  writeBitsBig(rec14, 0, 5, 26);
-  writeBitsBig(rec14, 6, 9, 12);
-  writeBitsBig(rec14, 10, 14, 22);
-  writeBitsBig(rec14, 15, 19, 6);
-  writeBitsBig(rec14, 20, 25, 30);
-  writeBitsBig(rec14, 26, 31, 15);
+  writeBitsBig(rec14, 0, 7, 76);
+  writeBitsBig(rec14, 8, 15, 118 - 25);
+  writeBitsBig(rec14, 16, 23, 26);
+  writeBitsBig(rec14, 24, 31, 64);
   writeBitsBig(rec14, 32, 32, 0);
   writeBitsBig(rec14, 33, 33, 1);
-  writeBitsBig(rec14, 34, 41, 118 - 25);
-  writeBitsBig(rec14, 42, 49, 76);
-  writeBitsBig(rec14, 50, 57, 64);
+  writeBitsBig(rec14, 34, 37, 12);
+  writeBitsBig(rec14, 38, 42, 22);
+  writeBitsBig(rec14, 43, 47, 6);
+  writeBitsBig(rec14, 52, 57, 30);
+  writeBitsBig(rec14, 58, 63, 15);
   const dec14 = parse14ByteBigEndian(rec14);
-  assert(dec14 && dec14.valid && dec14.sys === 118 && dec14.dia === 76 && dec14.bpm === 64 && dec14.ihb && !dec14.mov, '14B BE decode mismatch');
+  assert(dec14 && dec14.valid && dec14.sys === 118 && dec14.dia === 76 && dec14.bpm === 64 && dec14.ihb && !dec14.mov && !dec14.clockUnset, '14B BE decode mismatch');
   assert(dec14.timestamp.getFullYear() === 2026 && dec14.timestamp.getMonth() === 11 && dec14.timestamp.getDate() === 22, '14B BE date mismatch');
 
-  // 16B LE (HEM-7156T) synthetic record: 2026-12-22 07:45:05, 132/84 mmHg, 72 bpm, MOV=1
+  // 14B BE swapped flags (HEM-6232T) & clockUnset (second === 63)
+  const rec14Swapped = rec14.slice();
+  writeBitsBig(rec14Swapped, 58, 63, 63);
+  const dec6232 = OMRON_PROFILES.hem_6232t.parseRecord(rec14Swapped);
+  assert(dec6232 && dec6232.mov && !dec6232.ihb && dec6232.clockUnset && dec6232.timestamp.getSeconds() === 59, 'HEM-6232T swapped flags or clockUnset mismatch');
+
+  // 14B LE (HEM-7143T) synthetic record: 2026-12-22 08:15:20, 124/80 mmHg, 68 bpm, IHB=1
+  const rec14Le = new Uint8Array(14);
+  writeBitsLittle(rec14Le, 52, 57, 15);
+  writeBitsLittle(rec14Le, 58, 63, 20);
+  writeBitsLittle(rec14Le, 64, 64, 0);
+  writeBitsLittle(rec14Le, 65, 65, 1);
+  writeBitsLittle(rec14Le, 66, 69, 12);
+  writeBitsLittle(rec14Le, 70, 74, 22);
+  writeBitsLittle(rec14Le, 75, 79, 8);
+  writeBitsLittle(rec14Le, 82, 87, 26);
+  writeBitsLittle(rec14Le, 88, 95, 68);
+  writeBitsLittle(rec14Le, 96, 103, 80);
+  writeBitsLittle(rec14Le, 104, 111, 124 - 25);
+  const dec14Le = parse14ByteLittleEndian(rec14Le);
+  assert(dec14Le && dec14Le.valid && dec14Le.sys === 124 && dec14Le.dia === 80 && dec14Le.bpm === 68 && dec14Le.ihb, '14B LE (HEM-7143T) decode mismatch');
+
+  // 16B LE (HEM-7156T) synthetic record + sys > 0xFA sentinel check
   const rec16 = new Uint8Array(16);
   writeBitsLittle(rec16, 68, 73, 45);
   writeBitsLittle(rec16, 74, 79, 5);
@@ -374,6 +396,36 @@ async function main() {
   writeBitsLittle(rec16, 120, 127, 132 - 25);
   const dec16 = parse16ByteLittleEndian(rec16);
   assert(dec16 && dec16.valid && dec16.sys === 132 && dec16.dia === 84 && dec16.bpm === 72 && dec16.mov && !dec16.ihb, '16B LE decode mismatch');
+  const rec16Sentinel = rec16.slice();
+  writeBitsLittle(rec16Sentinel, 120, 127, 0xfb);
+  assert(parse16ByteLittleEndian(rec16Sentinel) === null, '16B LE sys > 0xFA sentinel should return null');
+
+  // Verify all 14 omblepy Classic WLP profiles are registered
+  const expected14 = ['bp786n','hem_7280t','hem_7600t','hem_6232t','hem_7530t','hem_7143t','hem_7150t','hem_7155t','hem_7156t','hem_7342t','hem_7361t','hem_7377t','hem_7380t','hem_7381t'];
+  for (const k of expected14) assert(Boolean(OMRON_PROFILES[k]), `Missing Omron profile: ${k}`);
+
+  // Standard Bluetooth SIG 0x1810 / 0x2A35 SFLOAT-16 & measurement decoder (mmHg + kPa)
+  assert(decodeSfloat16(0x0078) === 120 && Math.abs(decodeSfloat16(0xf0a0) - 16.0) < 1e-6 && Number.isNaN(decodeSfloat16(0x07ff)), 'SFLOAT-16 decode mismatch');
+  const gattMmHg = new Uint8Array(19);
+  const gattView = new DataView(gattMmHg.buffer);
+  gattView.setUint8(0, 0x1e); // mmHg + timestamp + pulse + user + status
+  gattView.setUint16(1, 126, true); // SYS
+  gattView.setUint16(3, 82, true);  // DIA
+  gattView.setUint16(5, 97, true);  // MAP
+  gattView.setUint16(7, 2026, true);
+  gattView.setUint8(9, 12);
+  gattView.setUint8(10, 23);
+  gattView.setUint8(11, 7);
+  gattView.setUint8(12, 30);
+  gattView.setUint8(13, 0);
+  gattView.setUint16(14, 71, true); // BPM
+  gattView.setUint8(16, 0);         // User 1
+  gattView.setUint16(17, 0x05, true); // MOV (0x01) + IHB (0x04)
+  const decGatt = parseGattBpMeasurement(gattMmHg);
+  assert(decGatt.valid && decGatt.sys === 126 && decGatt.dia === 82 && decGatt.bpm === 71 && decGatt.mov && decGatt.ihb, '0x2A35 mmHg decode mismatch');
+  const gattKpa = new Uint8Array([0x01, 0xa0, 0xf0, 0x64, 0xf0, 0x78, 0xf0]); // 16.0 kPa (~120 mmHg), 10.0 kPa (~75 mmHg)
+  const decGattKpa = parseGattBpMeasurement(gattKpa);
+  assert(decGattKpa.sys === 120 && decGattKpa.dia === 75, '0x2A35 kPa conversion mismatch');
 
   // Profile auto-detect
   assert(detectProfile('HEM-7321T', '')?.id === 'bp786n', 'Failed to detect BP786N / HEM-7321T');

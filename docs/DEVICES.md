@@ -34,10 +34,9 @@ If bare knee/ankle contact isn't convenient, you can rest the 6L on a table and 
 
 ---
 
-## 4. Omron BP786N / Classic WLP Blood Pressure Cuffs (BLE)
+## 4. Omron Blood Pressure Cuffs (`14` Classic WLP Models + Standard `0x1810`)
 
 1. **Single-Host Bluetooth Limit:** Turn off Bluetooth on any phone running *Omron Connect* so it does not grab the cuff before your browser connects.
-2. **First-Time Pairing (`-P-` Mode):** Hold the cuff's Bluetooth button for `3–5 s` until `-P-` blinks, then click **1. Pair & Read (-P- Mode)** to program the 16-byte bindkey (persisted in `localStorage`). Rejected bindkeys latch on Classic cuffs until power-cycled.
-3. **Verify Slot 0 Against LCD:** On your first dump, confirm Slot 0 (`SYS`, `DIA`, `PULSE`, timestamp) matches the cuff's LCD before marking unverified profiles (`HEM-7155T`, `HEM-7600T`, `HEM-7361T`) as verified.
+2. **Classic WLP (`14` Models: `BP786N / HEM-7321T`, `7143T`, `7150T`, `7155T`, `7156T`, `7280T`, `7322T`, `7342T`, `7361T`, `7377T`, `7380T`, `7381T`, `7530T`, `7600T`, `6232T`):** Hold BT for `3–5 s` until `-P-` blinks, then click **1. Pair & Read (-P- Mode)** to program the 16-byte bindkey (persisted in `localStorage`). Rejected bindkeys latch until power-cycled. Subsequent runs use **2. Unlock & Read**.
+3. **Standard BLE BP (`0x1810` / `0x2A35`):** For modern SIG-compliant Omron or generic BLE cuffs, pair in your OS Bluetooth settings first, then click **3. Standard BLE BP (0x1810)** and press the cuff BT button briefly for transfer mode.
 4. **Sequential BP → ECG Workflow:** Measure BP first while sitting quietly with your arm supported at heart level, then record your Kardia ECG within `1–15` minutes. Simultaneous cuff inflation injects EMG/motor artifact into Lead I and drowns out AC-009's 19 kHz carrier.
-5. **Out of Scope:** Newer `0xfe4a` encrypted/bonded Omron models (`HEM-7188T1`, `HEM-7196T1`, `HEM-7380T1`) are not supported by the Classic WLP stack.

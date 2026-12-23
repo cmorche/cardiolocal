@@ -13,8 +13,8 @@ CardioLocal (Kardia ECG + Omron BP Web Suite) is intentionally built with **zero
 | `pdf-report.js` | Pure JavaScript ISO 32000-1 Vector PDF 1.4 generator, dimensioned Vector SVG exporter, and High-DPI PNG canvas renderer with exact millimeter grid math (`1 mm` minor / `5 mm` major, `250 mm = 10 s @ 25 mm/s`). |
 | `app.js` | Application state machine, Web Bluetooth & Web Audio acquisition loops, 60 fps canvas renderers, pinch/drag strip caliper interactions, and export orchestration. |
 | `theme-init.js` | Pre-paint dark/light theme initializer reading `16bit-theme-mode` from `localStorage` so cloned copies run locally with zero 404s. |
-| `omron-profiles.js` | Classic Omron WLP (`ecbe3980...`) memory maps & 14B BE / 16B LE bitfield decoders + `detectProfile()`. |
-| `omron-ble.js` | Read-only Web Bluetooth GATT client for Omron Classic WLP cuffs (16B bindkey, 4 TX/4 RX striping, XOR checksum, incremental `onBlock` streaming, `analyzeBP`, `correlateBpToEcg`). |
+| `omron-profiles.js` | Classic Omron WLP (`ecbe3980...`) memory maps & 14B BE / 14B LE / 16B LE bitfield decoders for all 14 `omblepy` models + `detectProfile()`. |
+| `omron-ble.js` | Read-only Web Bluetooth GATT clients for Classic WLP (16B bindkey, 4 TX/4 RX striping, XOR checksum, incremental `onBlock` streaming) AND Standard Bluetooth SIG `0x1810` / `0x2A35` (`StandardGattBpClient`, `decodeSfloat16`, `parseGattBpMeasurement`), plus `analyzeBP` & `correlateBpToEcg`. |
 | `omron-ui.js` | Trusted-Types-safe (`document.createElement` only, zero `.innerHTML`) Omron BP panel, CSV import/export (`parseBpCsv`), and `generateSyntheticBpRecords()`. |
 | `omron-bridge.js` | ES module bridge mounting `omron-ui.js` into `index.html` and syncing with `window.KardiaAppBp`. |
 | `omron-pdf-block.js` | Standalone pure-JS PDF 1.4 content-stream helper (`/F1`, `/F2`) for single-block BP summaries outside `pdf-report.js`. |
@@ -49,9 +49,9 @@ CardioLocal (Kardia ECG + Omron BP Web Suite) is intentionally built with **zero
 
 ---
 
-## Omron Classic WLP Blood Pressure Protocol (`ecbe3980...`)
+## Omron Classic WLP (`ecbe3980...`) & Standard GATT (`0x1810`) Blood Pressure
 
-- **Service & Characteristics:** Service `ecbe3980-c9a2-11e1-b1bd-0002a5d5c51b`, Unlock `b305b680-aee7-11e1-a730-0002a5d5c51b`, 4 TX (`db5b55e0...`–`10e1ba60...`) and 4 RX (`49123040...`–`560f1420...`) channels, plus DIS `0x180a` (`0x2a24` Model String).
-- **Read-Only EEPROM Access:** Only issues `0x0000` (start), `0x0100` (read), and `0x0f00` (end) commands with XOR checksum validation; calibration/settings blocks are never written.
+- **Classic WLP (14 `omblepy` Models):** Service `ecbe3980-c9a2-11e1-b1bd-0002a5d5c51b`, Unlock `b305b680-aee7-11e1-a730-0002a5d5c51b`, 4 TX / 4 RX channels, plus DIS `0x180a` (`0x2a24` Model String). Strictly read-only EEPROM commands (`0x0000` / `0x0100` / `0x0f00`); supports 14B BE, 14B LE (`HEM-7143T`), and 16B LE formats.
+- **Standard Bluetooth SIG (`0x1810` / `0x2A35`):** `StandardGattBpClient` subscribes to `0x2A35` Blood Pressure Measurement indications (IEEE-11073 SFLOAT-16 mmHg/kPa, timestamp, pulse, `mov`/`ihb` status bits) and reads optional Battery (`0x2A19`) & DIS (`0x2A24`) for modern OS-paired cuffs.
 - **Sequential BP + ECG Correlation:** BP and ECG are captured sequentially (not simultaneously) to avoid cuff motor/EMG artifact on Lead I and acoustic interference on AC-009. `correlateBpToEcg()` matches the closest valid reading within `15` minutes and feeds `evaluateBpFindings()` + `pdf-report.js`'s reserved `20 mm` BP summary band.
 - **Trusted Types & CSP:** `omron-ui.js` avoids `.innerHTML` completely and `omron-test.html` uses external CSS/JS so the suite passes `require-trusted-types-for 'script'` and `default-src 'self'`.

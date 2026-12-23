@@ -16,7 +16,7 @@ A **100% client-side, zero-dependency web application** (`HTML`, `CSS`, and vani
 | --- | --- | --- | --- |
 | **KardiaMobile 6L (`AC-019`)** | Web Bluetooth LE (`M2` stream) + Raw CSV Replay | 6 Limb Leads (`I, II, III, aVR, aVL, aVF`) @ `300 Hz` | Chrome, Chromium, Edge, Brave, Opera (Desktop/Android); Bluefy on iOS; Raw CSV replay in all browsers |
 | **KardiaMobile Classic (`AC-009`)** | 19 kHz Ultrasonic FM Audio (`48 kHz` Mic / Audio Upload) | Single-Lead (`Lead I`) @ `600 Hz` | Chrome, Edge, Firefox, Safari (Desktop & iOS/Android) |
-| **Omron BP786N / Classic WLP (`HEM-7321T`, `7322T`, `7156T`)** | Web Bluetooth LE (`ecbe3980...`) + CSV Import/Export | Systolic/Diastolic, Pulse, `IHB`/`MOV`, Timestamp (Read-Only EEPROM) | Chrome, Chromium, Edge, Brave, Opera (Desktop/Android); CSV & Synth in all browsers |
+| **Omron Classic WLP (`14` models: `BP786N / HEM-7321T`, `7143T`, `7150T`, `7155T`, `7156T`, `7280T`, `7322T`, `7342T`, `7361T`, `7377T`, `7380T`, `7381T`, `7530T`, `7600T`) + Standard `0x1810` BLE** | Web Bluetooth LE (`ecbe3980...` or `0x1810`/`0x2A35`) + CSV Import/Export | Systolic/Diastolic, Pulse, `IHB`/`MOV`, Timestamp (Read-Only) | Chrome, Chromium, Edge, Brave, Opera (Desktop/Android); CSV & Synth in all browsers |
 
 ---
 
@@ -34,9 +34,9 @@ A **100% client-side, zero-dependency web application** (`HTML`, `CSS`, and vani
   - Zero-phase `filtfilt` biquads, `50/60 Hz` harmonic notch, and 4-level Daubechies `db4` wavelet denoising (plus an unfiltered median-offset mode).
   - Aligned median-beat complex delineation with confidence-gated `GOOD / MARGINAL / INSUFFICIENT` quality scoring for HR, HRV (`SDNN`/`RMSSD`), `PR`, `QRS`, `QT`, Bazett `QTcB`, Fridericia `QTcF`, J+60ms ST offset, and Einthoven orthogonal `P / QRS / T*` frontal axes.
   - Plain-English summary narrative and prioritized **Concern / Interest / Normal** finding cards with one-click animated **Jump @ t** strip inspection.
-- **Omron Classic WLP Blood Pressure (`omron-ble.js`, `omron-profiles.js`, `omron-ui.js`):**
-  - Read-only Web Bluetooth EEPROM acquisition over `ecbe3980-c9a2-11e1-b1bd-0002a5d5c51b` (16-byte bindkey unlock, 4 TX / 4 RX striping, XOR checksum validation, DIS `0x2a24` auto-detection).
-  - Supports `BP786N` / `HEM-7321T` / `7322T` (14B BE) and `HEM-7156T` / `BP7250` (16B LE), plus draft unverified profiles (`HEM-7155T`, `HEM-7600T`, `HEM-7361T`). Newer `0xfe4a` encrypted cuffs are out of scope.
+- **Omron Classic WLP (`14` Models) & Standard BLE BP (`0x1810`) (`omron-ble.js`, `omron-profiles.js`, `omron-ui.js`):**
+  - Read-only Web Bluetooth EEPROM acquisition over `ecbe3980-c9a2-11e1-b1bd-0002a5d5c51b` (16-byte bindkey unlock, 4 TX / 4 RX striping, XOR checksum validation, DIS `0x2a24` auto-detection) **plus** Standard Bluetooth SIG Blood Pressure (`0x1810` / `0x2A35` IEEE-11073 SFLOAT-16 indications) via `StandardGattBpClient`.
+  - Supports all `14` `omblepy`-verified Classic WLP profiles across 14B BE (`BP786N`, `7280T`, `7600T`, `6232T`, `7530T`), 14B LE (`7143T`), and 16B LE (`7150T`, `7155T`, `7156T`, `7342T`, `7361T`, `7377T`, `7380T`, `7381T`).
   - Streams live decoded BP telemetry (`SYS/DIA`, `Pulse`, `MAP`, `Pulse Pressure`, `Shock Index`, `RPP`, ACC/AHA stage, `IHB`/`MOV`), supports CSV import/export and synthetic BP generation, and auto-correlates sequential BP + ECG captures (`<= 15 min` window via `correlateBpToEcg`).
   - Strict Trusted Types & CSP compliant (zero `.innerHTML`, zero inline scripts/styles); `omron-pdf-block.js` is also included as a standalone PDF 1.4 snippet helper alongside `pdf-report.js`'s reserved BP summary band.
 - **Interactive Device Guide & Industry-Standard Vector Reports (`pdf-report.js`):**
@@ -79,6 +79,8 @@ This project builds directly upon the reverse-engineering, protocol analysis, an
 - **[ShaneBreazeale/kardia-rs](https://github.com/ShaneBreazeale/kardia-rs)** (MIT OR Apache-2.0) — KardiaMobile 6L BLE `M2` reverse-engineering documentation, provisional `10 mV / 65536` (`6,553.6 counts/mV`) 14-bit ADC scale, `±20,000` raw-count electrode-rail diagnostics, aligned median-complex delineation (`QTcF`, Einthoven `P/QRS/T*` frontal axes), `kardia_raw_capture_v1/v2` CSV format, and clinical report layout conventions.
 - **[Skjld-labs/kardia-ecg-reader-macos-public](https://github.com/Skjld-labs/kardia-ecg-reader-macos-public)** by **Skjld Labs** — macOS Swift KardiaMobile 6L BLE reader architecture, `M2` SHA-256 handshake test vectors, and lossless `raw-packets.csv` / `samples.csv` / `metadata.json` export design.
 - **[joshuamcateer/kardiadecode](https://github.com/joshuamcateer/kardiadecode)** & **KardiaDecode v1.7** — Foundational KardiaMobile `AC-009` 19 kHz ultrasonic FM (`200 Hz/mV`) quadrature demodulation and wavelet DSP pipeline.
+- **[userx14/omblepy](https://github.com/userx14/omblepy)** — Classic Omron WLP (`ecbe3980...`) EEPROM memory maps and verified 14-model bitfield decoders.
+- **[StanfordSpezi/SpeziDevices](https://github.com/StanfordSpezi/SpeziDevices)** (`SpeziOmron`) — Bluetooth SIG Blood Pressure (`0x1810` / `0x2A35`) discovery and pairing/transfer behavior insights.
 
 *Kardia* and *KardiaMobile* are trademarks of AliveCor, Inc. This independent open-source project is not affiliated with or endorsed by AliveCor.
 

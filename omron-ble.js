@@ -3,7 +3,16 @@
  * Read-only EEPROM acquisition (never writes to settings/calibration regions).
  */
 
-import { OMRON_PROFILES, detectProfile } from './omron-profiles.js?v=5';
+import { OMRON_PROFILES, detectProfile } from './omron-profiles.js?v=6';
+
+export const GATT_BP_UUIDS = {
+  SERVICE: 0x1810,
+  MEASUREMENT: 0x2a35,
+  BATTERY_SERVICE: 0x180f,
+  BATTERY_LEVEL: 0x2a19,
+  DIS_SERVICE: 0x180a,
+  MODEL_STR: 0x2a24,
+};
 
 export const OMRON_UUIDS = {
   SERVICE: 'ecbe3980-c9a2-11e1-b1bd-0002a5d5c51b',
@@ -294,6 +303,160 @@ export class OmronClient {
       }
     });
     return { raw, records };
+  }
+
+  disconnect() {
+    if (this.device?.gatt?.connected) this.device.gatt.disconnect();
+  }
+}
+
+/**
+ * Decode an IEEE-11073 16-bit SFLOAT (12-bit signed mantissa, 4-bit signed exponent).
+ */
+export function decodeSfloat16(rawUint16) {
+  if (rawUint16 === 0x07ff || rawUint16 === 0x0800 || rawUint16 === 0x07fe || rawUint16 === 0x0802 || rawUint16 === 0x0801) {
+    return NaN;
+  }
+  let mantissa = rawUint16 & 0x0fff;
+  if (mantissa >= 0x0800) mantissa -= 0x1000;
+  let exponent = (rawUint16 >> 12) & 0x0f;
+  if (exponent >= 0x08) exponent -= 0x10;
+  return mantissa * Math.pow(10, exponent);
+}
+
+/**
+ * Parse a Bluetooth SIG Blood Pressure Measurement (0x2A35) notification/indication.
+ */
+export function parseGattBpMeasurement(bytesOrView, { slot = 0, modelLabel = 'Standard BLE BP (0x1810)' } = {}) {
+  const bytes = bytesOrView instanceof DataView
+    ? new Uint8Array(bytesOrView.buffer, bytesOrView.byteOffset, bytesOrView.byteLength)
+    : new Uint8Array(bytesOrView);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+  if (bytes.length < 7) throw new Error('Invalid 0x2A35 Blood Pressure Measurement payload.');
+  const flags = view.getUint8(0);
+  const isKpa = Boolean(flags & 0x01);
+  const hasTimestamp = Boolean(flags & 0x02);
+  const hasPulse = Boolean(flags & 0x04);
+  const hasUserId = Boolean(flags & 0x08);
+  const hasStatus = Boolean(flags & 0x10);
+  const scale = isKpa ? 7.50062 : 1;
+
+  const sys = Math.round(decodeSfloat16(view.getUint16(1, true)) * scale);
+  const dia = Math.round(decodeSfloat16(view.getUint16(3, true)) * scale);
+  let offset = 7; // Skip flags (1) + SYS (2) + DIA (2) + MAP (2)
+
+  let timestamp = null;
+  if (hasTimestamp && bytes.length >= offset + 7) {
+    const year = view.getUint16(offset, true);
+    const month = view.getUint8(offset + 2);
+    const day = view.getUint8(offset + 3);
+    const hour = view.getUint8(offset + 4);
+    const minute = view.getUint8(offset + 5);
+    const second = Math.min(view.getUint8(offset + 6), 59);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31 && hour <= 23 && minute <= 59) {
+      timestamp = new Date(year, month - 1, day, hour, minute, second);
+    }
+    offset += 7;
+  }
+
+  let bpm = 0;
+  if (hasPulse && bytes.length >= offset + 2) {
+    bpm = Math.round(decodeSfloat16(view.getUint16(offset, true)));
+    offset += 2;
+  }
+
+  let user = 1;
+  if (hasUserId && bytes.length >= offset + 1) {
+    user = view.getUint8(offset) + 1;
+    offset += 1;
+  }
+
+  let mov = false;
+  let ihb = false;
+  if (hasStatus && bytes.length >= offset + 2) {
+    const status = view.getUint16(offset, true);
+    mov = Boolean(status & 0x01);
+    ihb = Boolean(status & 0x04);
+  }
+
+  const valid = Number.isFinite(sys) && Number.isFinite(dia) &&
+    sys >= 50 && sys <= 280 && dia >= 25 && dia <= 200 &&
+    (bpm === 0 || (bpm >= 30 && bpm <= 220));
+
+  return analyzeBP({
+    slot,
+    user,
+    modelLabel,
+    timestamp,
+    sys,
+    dia,
+    bpm: bpm || 70,
+    mov,
+    ihb,
+    valid,
+    rawHex: [...bytes].map((b) => b.toString(16).padStart(2, '0')).join(' '),
+  });
+}
+
+/**
+ * Read-only Web Bluetooth client for Standard Bluetooth SIG Blood Pressure Service (0x1810).
+ * Supports modern Omron cuffs & generic BLE BP monitors (OS-paired; indications on 0x2A35).
+ */
+export class StandardGattBpClient {
+  constructor({ onLog = console.log, onRecord = null } = {}) {
+    this.log = onLog;
+    this.onRecord = onRecord;
+    this.device = null;
+    this.server = null;
+    this.measChar = null;
+    this.modelLabel = 'Standard BLE BP (0x1810)';
+    this.records = [];
+  }
+
+  async connectAndListen() {
+    this.device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [GATT_BP_UUIDS.SERVICE] }],
+      optionalServices: [GATT_BP_UUIDS.SERVICE, GATT_BP_UUIDS.DIS_SERVICE, GATT_BP_UUIDS.BATTERY_SERVICE],
+    });
+    this.log(`Connecting to ${this.device.name || 'Standard BLE BP'} (0x1810)...`);
+    this.server = await this.device.gatt.connect();
+
+    try {
+      const dis = await this.server.getPrimaryService(GATT_BP_UUIDS.DIS_SERVICE);
+      const val = await (await dis.getCharacteristic(GATT_BP_UUIDS.MODEL_STR)).readValue();
+      const modelStr = new TextDecoder().decode(val).trim();
+      if (modelStr) {
+        this.modelLabel = modelStr;
+        this.log(`DIS Model: ${modelStr}`);
+      }
+    } catch {
+      if (this.device.name) this.modelLabel = this.device.name;
+    }
+
+    try {
+      const batSvc = await this.server.getPrimaryService(GATT_BP_UUIDS.BATTERY_SERVICE);
+      const batVal = await (await batSvc.getCharacteristic(GATT_BP_UUIDS.BATTERY_LEVEL)).readValue();
+      this.log(`Battery: ${batVal.getUint8(0)}%`);
+    } catch {}
+
+    const bpSvc = await this.server.getPrimaryService(GATT_BP_UUIDS.SERVICE);
+    this.measChar = await bpSvc.getCharacteristic(GATT_BP_UUIDS.MEASUREMENT);
+    this.measChar.addEventListener('characteristicvaluechanged', (e) => {
+      try {
+        const rec = parseGattBpMeasurement(e.target.value, {
+          slot: this.records.length,
+          modelLabel: this.modelLabel,
+        });
+        this.records.push(rec);
+        this.log(`0x2A35 slot ${rec.slot}: ${rec.sys}/${rec.dia} mmHg, ${rec.bpm} bpm (${rec.stage})`);
+        if (typeof this.onRecord === 'function') this.onRecord(rec, this.records);
+      } catch (err) {
+        this.log(`0x2A35 parse error: ${err.message}`);
+      }
+    });
+    await this.measChar.startNotifications();
+    this.log('Subscribed to 0x1810 / 0x2A35 indications. Waiting for cuff transfer...');
   }
 
   disconnect() {
